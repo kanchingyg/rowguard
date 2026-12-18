@@ -1,0 +1,23 @@
+{
+  "name": "@augusto/rowguard",
+  "version": "0.1.0",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./breaker": "./src/breaker.ts",
+    "./flaregate": "./src/flaregate-hook.ts"
+  },
+  "publish": {
+    "include": [
+      "src",
+      "dist",
+      "LICENSE",
+      "LICENSE-APACHE",
+      "README.md",
+      "AGENTS.md",
+      "ETHOS.md",
+      "package.json",
+      "jsr.json"
+    ]
+  }
+}

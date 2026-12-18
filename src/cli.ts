@@ -1,0 +1,284 @@
+#!/usr/bin/env node
+/**
+ * rowguard CLI — `rowguard xray` and `rowguard demo`.
+ */
+
+import { existsSync } from "node:fs";
+import { verifyIndex } from "./index-synth.ts";
+import { estUsd, projectRowsAtScale } from "./pricing.ts";
+import { openSqlite } from "./sqlite.ts";
+import { xrayQuery } from "./xray.ts";
+
+const DEMO_SQL =
+  "SELECT id, user_id, status, amount_cents FROM orders WHERE user_id = ? AND status = ? ORDER BY created_at DESC";
+
+function printHelp(): void {
+  console.log(`rowguard — D1 / DO SQLite row-read X-ray + verified index synth
+
+Usage:
+  rowguard demo [--rows N] [--user-id N] [--status paid|pending]
+  rowguard xray --db PATH --sql SQL [--param V ...] [--fail-on-scan] [--max-rows N]
+  rowguard help
+
+Commands:
+  demo   Seed a realistic orders table, X-ray an unindexed query, synthesize
+         CREATE INDEX, re-measure, and prove the rows_read drop.
+  xray   Run EXPLAIN QUERY PLAN + measured rows_read on an existing SQLite file.
+         Exit 2 when --fail-on-scan trips or --max-rows is exceeded (CI gate).
+
+Notes:
+  rows_read is measured on the live DB (COUNT(*) for SCANs). est_usd is a
+  parametric projection at $0.001 / 1M rows read — not measured billing.
+  SEARCH with residual unindexed WHERE filters marks rows_read as a lower bound.
+`);
+}
+
+const VALUE_FLAGS = new Set([
+  "db",
+  "sql",
+  "param",
+  "rows",
+  "user-id",
+  "status",
+  "max-rows",
+]);
+
+function parseArgs(argv: string[]): {
+  cmd: string;
+  flags: Record<string, string | boolean>;
+  params: string[];
+} {
+  const [cmd = "help", ...rest] = argv;
+  const flags: Record<string, string | boolean> = {};
+  const params: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      if (eq !== -1) {
+        const key = a.slice(2, eq);
+        const val = a.slice(eq + 1);
+        if (key === "param") params.push(val);
+        else flags[key] = val;
+        continue;
+      }
+      const key = a.slice(2);
+      if (VALUE_FLAGS.has(key)) {
+        const next = rest[i + 1];
+        if (next === undefined) {
+          throw new Error(`missing value for --${key}`);
+        }
+        i++;
+        if (key === "param") params.push(next);
+        else flags[key] = next;
+      } else {
+        flags[key] = true;
+      }
+    }
+  }
+  return { cmd, flags, params };
+}
+
+function fmtUsd(n: number): string {
+  if (n === 0) return "$0";
+  if (n < 0.000001) return `$${n.toExponential(2)}`;
+  if (n < 0.01) return `$${n.toFixed(6)}`;
+  return `$${n.toFixed(4)}`;
+}
+
+function fmtInt(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+function requirePositiveInt(raw: string | boolean | undefined, flag: string, fallback: number): number {
+  if (raw === undefined || raw === true) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1) {
+    throw new Error(`${flag} must be a positive integer (got ${String(raw)})`);
+  }
+  return n;
+}
+
+function requireNonNegativeInt(
+  raw: string | boolean | undefined,
+  flag: string,
+  fallback: number,
+): number {
+  if (raw === undefined || raw === true) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+    throw new Error(`${flag} must be a non-negative integer (got ${String(raw)})`);
+  }
+  return n;
+}
+
+function requireFiniteNumber(raw: string | boolean | undefined, flag: string, fallback: number): number {
+  if (raw === undefined || raw === true) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) {
+    throw new Error(`${flag} must be a finite number (got ${String(raw)})`);
+  }
+  return n;
+}
+
+async function runDemo(flags: Record<string, string | boolean>): Promise<void> {
+  const rows = requirePositiveInt(flags.rows, "--rows", 100_000);
+  const userId = requireFiniteNumber(flags["user-id"], "--user-id", 7);
+  const status = String(flags.status ?? "paid");
+
+  console.log(`rowguard demo — seeding orders with ${fmtInt(rows)} rows…`);
+  const db = await openSqlite(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE orders (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `);
+
+    const insert = db.prepare(
+      "INSERT INTO orders (user_id, status, amount_cents, created_at) VALUES (?, ?, ?, ?)",
+    );
+    const started = Date.now();
+    db.exec("BEGIN");
+    for (let i = 0; i < rows; i++) {
+      const uid = i % 500;
+      const st = Math.floor(i / 500) % 2 === 0 ? "paid" : "pending";
+      insert.run(uid, st, 1000 + (i % 5000), `2024-01-${String((i % 28) + 1).padStart(2, "0")}`);
+    }
+    db.exec("COMMIT");
+    console.log(`seeded in ${Date.now() - started}ms\n`);
+
+    const params = [userId, status];
+    console.log(`query: ${DEMO_SQL}`);
+    console.log(`params: user_id=${userId} status=${status}\n`);
+
+    console.log("── before (unindexed) ──");
+    const before = xrayQuery(db, DEMO_SQL, params);
+    for (const step of before.plan) {
+      console.log(`  plan: ${step.detail}`);
+    }
+    for (const f of before.findings) {
+      console.log(`  finding: [${f.code}] ${f.message}`);
+    }
+    console.log(`  measured rows_read: ${fmtInt(before.rows_read)}`);
+    console.log(`  result_rows:        ${fmtInt(before.result_rows)}`);
+    console.log(`  est_usd (parametric, this query): ${fmtUsd(before.est_usd)}`);
+    const scale1m = projectRowsAtScale(before.rows_read, 1_000_000);
+    console.log(
+      `  est_usd @ 1M identical queries (parametric): ${fmtUsd(estUsd(scale1m))}`,
+    );
+
+    console.log("\n── synthesize + verify ──");
+    const report = verifyIndex(db, DEMO_SQL, params);
+    console.log(`  ${report.index.sql}`);
+    console.log(`  reason: ${report.index.reason}`);
+
+    console.log("\n── after (indexed) ──");
+    for (const step of report.after.plan) {
+      console.log(`  plan: ${step.detail}`);
+    }
+    console.log(`  measured rows_read: ${fmtInt(report.after.rows_read)}`);
+    console.log(`  result_rows:        ${fmtInt(report.after.result_rows)}`);
+    console.log(`  est_usd (parametric, this query): ${fmtUsd(report.est_usd_after)}`);
+    console.log(
+      `  rows_read reduction: ${report.rows_read_reduction_pct.toFixed(2)}% ` +
+        `(${fmtInt(report.before.rows_read)} → ${fmtInt(report.after.rows_read)})`,
+    );
+    console.log(`  verified: ${report.verified ? "yes" : "no"}`);
+
+    if (!report.verified || report.rows_read_reduction_pct <= 99) {
+      console.error(
+        `\nERROR: expected verified >99% rows_read drop, got verified=${report.verified} pct=${report.rows_read_reduction_pct.toFixed(2)}%`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+
+    console.log("\nOK — index cut measured rows_read by >99%.");
+  } finally {
+    db.close();
+  }
+}
+
+async function runXray(
+  flags: Record<string, string | boolean>,
+  params: string[],
+): Promise<void> {
+  const dbPath = String(flags.db ?? "");
+  const sql = String(flags.sql ?? "");
+  if (!dbPath || !sql) {
+    console.error("rowguard xray requires --db PATH and --sql SQL");
+    process.exitCode = 1;
+    return;
+  }
+  if (!existsSync(dbPath)) {
+    console.error(`rowguard xray: database not found: ${dbPath}`);
+    process.exitCode = 1;
+    return;
+  }
+  const db = await openSqlite(dbPath, { readonly: true });
+  try {
+    const result = xrayQuery(db, sql, params);
+    console.log(JSON.stringify(result, null, 2));
+
+    let gateFailed = false;
+    const skippedScan =
+      result.plan.some((p) => p.kind === "SCAN") &&
+      result.findings.some((f) => f.code === "SKIPPED_RELATION");
+    if (
+      flags["fail-on-scan"] &&
+      (result.scannedTables.length > 0 || skippedScan)
+    ) {
+      const target =
+        result.scannedTables.length > 0
+          ? result.scannedTables.join(", ")
+          : "unresolved SCAN relation";
+      console.error(`CI gate: --fail-on-scan tripped on SCAN of ${target}`);
+      gateFailed = true;
+    }
+    if (flags["max-rows"] !== undefined && flags["max-rows"] !== true) {
+      const maxRows = requireNonNegativeInt(flags["max-rows"], "--max-rows", 0);
+      if (result.rows_read > maxRows) {
+        console.error(
+          `CI gate: --max-rows ${maxRows} exceeded (rows_read=${result.rows_read})`,
+        );
+        gateFailed = true;
+      }
+    }
+    if (gateFailed) process.exitCode = 2;
+  } finally {
+    db.close();
+  }
+}
+
+async function main(): Promise<void> {
+  try {
+    const { cmd, flags, params } = parseArgs(process.argv.slice(2));
+    switch (cmd) {
+      case "demo":
+        await runDemo(flags);
+        break;
+      case "xray":
+        await runXray(flags, params);
+        break;
+      case "help":
+      case "--help":
+      case "-h":
+        printHelp();
+        break;
+      default:
+        console.error(`unknown command: ${cmd}`);
+        printHelp();
+        process.exitCode = 1;
+    }
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+  }
+}
+
+await main();

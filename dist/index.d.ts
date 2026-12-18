@@ -1,0 +1,11 @@
+/**
+ * rowguard — library entry (CLI / X-ray / index synth).
+ * Runtime breaker: import from `rowguard/breaker` (separate <2 KB entry).
+ */
+export { createRowGuard, RowGuardTripError, type D1Like, type D1PreparedStatementLike, type D1ResultLike, type RowGuard, type RowGuardMode, type RowGuardOptions, type RowGuardScope, type RowGuardTripInfo, type SqlStorageCursorLike, type SqlStorageLike, } from "./breaker.ts";
+export { estUsd, projectRowsAtScale, USD_PER_MILLION_ROWS_READ, WORKERS_PAID_INCLUDED_ROWS_READ_PER_MONTH, type EstUsdOptions, } from "./pricing.ts";
+export { assertSelectOnly, extractCteNames, extractOrderByColumnRefs, extractOrderByColumns, extractTableAliases, extractWhereColumnRefs, extractWhereColumns, hasLeadingWildcardLike, hasOrWhere, hasSelectStarNoLimit, measureRowsRead, outerQuerySql, parseExplainQueryPlan, quoteIdent, stripSqlCommentsAndStrings, unwrapIdent, xrayQuery, type ColumnRef, type PlanKind, type PlanStep, type XrayFinding, type XrayResult, } from "./xray.ts";
+export { assertIndexDdl, buildIndexName, extractPrimaryTable, synthesizeIndexes, tableColumnNames, verifyIndex, type IndexCandidate, type VerifyIndexOptions, type VerifyReport, } from "./index-synth.ts";
+export { openSqlite, type SqliteDatabase, type SqliteStatement } from "./sqlite.ts";
+export { flaregateHook } from "./flaregate-hook.ts";
+//# sourceMappingURL=index.d.ts.map
