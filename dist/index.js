@@ -642,7 +642,7 @@ function classifyDetail(detail) {
   }
   const colsMatch = rest.match(/^\s*\(([^)]*)\)/);
   if (colsMatch?.[1] && kind === "SEARCH") {
-    const colRe = new RegExp(String.raw`^(${IDENT_TOKEN})\s*=`, "i");
+    const colRe = new RegExp(String.raw`^(${IDENT_TOKEN})\s*[=<>]`, "i");
     out.indexColumns = colsMatch[1].split(/\s+AND\s+/i).map((p) => {
       const cm = p.trim().match(colRe);
       return cm?.[1] ? unwrapIdent(cm[1]) : undefined;
@@ -733,6 +733,10 @@ function hasOrWhere(sql) {
   if (!where?.[1])
     return false;
   return /\bOR\b/i.test(where[1]);
+}
+function collapsesRows(sql, sorts = false) {
+  const s = blankQuotedIdents(outerQuerySql(sql));
+  return sorts && /\bLIMIT\b/i.test(s) || /\bLIMIT\s+[^,]+,/i.test(s) || /\b(?:OFFSET|DISTINCT|GROUP\s+BY|HAVING|INTERSECT|EXCEPT|UNION)\b/i.test(s) || /\b(?:COUNT|SUM|TOTAL|AVG|MIN|MAX|GROUP_CONCAT|STRING_AGG|JSON_GROUP_ARRAY|JSON_GROUP_OBJECT)\s*\(/i.test(s);
 }
 function hasSelectStarNoLimit(sql) {
   const normalized = outerQuerySql(sql).replace(/\s+/g, " ").trim();
@@ -840,6 +844,11 @@ function measureRowsRead(db, plan, resultRows, aliases = new Map) {
     skipped
   };
 }
+function integerPrimaryKey(db, table) {
+  const keys = db.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all().filter((c) => Number(c.pk) > 0);
+  const only = keys.length === 1 ? keys[0] : undefined;
+  return only && /^integer$/i.test(String(only.type)) ? String(only.name) : undefined;
+}
 function xrayQuery(db, sql, params = []) {
   assertSelectOnly(sql);
   const aliases = extractTableAliases(sql);
@@ -870,8 +879,16 @@ function xrayQuery(db, sql, params = []) {
   const indexCols = new Set;
   for (const step of plan) {
     if (step.kind === "SEARCH" && step.indexColumns) {
-      for (const c of step.indexColumns)
+      for (const c of step.indexColumns) {
         indexCols.add(c.toLowerCase());
+        if (c.toLowerCase() === "rowid") {
+          for (const table of measured.searchedTables) {
+            const key = integerPrimaryKey(db, table);
+            if (key)
+              indexCols.add(key.toLowerCase());
+          }
+        }
+      }
     }
   }
   const residual = whereColumns.filter((c) => !indexCols.has(c.toLowerCase()));
@@ -881,6 +898,14 @@ function xrayQuery(db, sql, params = []) {
       code: "RESIDUAL_FILTER",
       message: `SEARCH uses index but residual unindexed WHERE filters remain: ${residual.join(", ")} \u2014 rows_read is a lower bound`,
       columns: residual
+    });
+  }
+  const searches = plan.filter((p) => p.kind === "SEARCH").length;
+  const partialCount = searches > 0 && (searches > 1 || measured.scannedTables.length > 0 || collapsesRows(sql, plan.some((p) => p.usesTempBTree)));
+  if (partialCount) {
+    findings.push({
+      code: "PARTIAL_COUNT",
+      message: "Index probes read more rows than this count shows (join, sorted LIMIT, OFFSET, DISTINCT or aggregate) \u2014 rows_read is a lower bound"
     });
   }
   const hasTempOrder = plan.some((p) => p.usesTempBTree);
@@ -909,7 +934,7 @@ function xrayQuery(db, sql, params = []) {
     plan,
     findings,
     rows_read: measured.rows_read,
-    rows_read_is_lower_bound: residualFilter,
+    rows_read_is_lower_bound: residualFilter || partialCount,
     result_rows: resultRows.length,
     est_usd: estUsd(measured.rows_read),
     whereColumns,
@@ -1101,6 +1126,7 @@ var RULES = [
       "test/cli-demo.test.ts",
       "test/engineer2.test.ts",
       "test/index-synth.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/pass3b.test.ts",
@@ -1116,6 +1142,7 @@ var RULES = [
       "test/cli-demo.test.ts",
       "test/engineer2.test.ts",
       "test/index-synth.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/pass3b.test.ts",
@@ -1128,6 +1155,7 @@ var RULES = [
     infects: [
       "src/cli.ts",
       "test/cli-demo.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/redteam.test.ts"
@@ -1219,4 +1247,4 @@ export {
   xrayQuery
 };
 
-//# debugId=0829DE9964B67BD064756E2164756E21
+//# debugId=565A47C08D21317464756E2164756E21

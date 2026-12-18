@@ -21,6 +21,7 @@ var RULES = [
       "test/cli-demo.test.ts",
       "test/engineer2.test.ts",
       "test/index-synth.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/pass3b.test.ts",
@@ -36,6 +37,7 @@ var RULES = [
       "test/cli-demo.test.ts",
       "test/engineer2.test.ts",
       "test/index-synth.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/pass3b.test.ts",
@@ -48,6 +50,7 @@ var RULES = [
     infects: [
       "src/cli.ts",
       "test/cli-demo.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/redteam.test.ts"
@@ -110,4 +113,4 @@ export {
   flaregateHook
 };
 
-//# debugId=796BBC387E13ECA064756E2164756E21
+//# debugId=DDA6D5062C2C084064756E2164756E21

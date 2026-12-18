@@ -354,7 +354,7 @@ function classifyDetail(detail) {
   }
   const colsMatch = rest.match(/^\s*\(([^)]*)\)/);
   if (colsMatch?.[1] && kind === "SEARCH") {
-    const colRe = new RegExp(String.raw`^(${IDENT_TOKEN})\s*=`, "i");
+    const colRe = new RegExp(String.raw`^(${IDENT_TOKEN})\s*[=<>]`, "i");
     out.indexColumns = colsMatch[1].split(/\s+AND\s+/i).map((p) => {
       const cm = p.trim().match(colRe);
       return cm?.[1] ? unwrapIdent(cm[1]) : undefined;
@@ -445,6 +445,10 @@ function hasOrWhere(sql) {
   if (!where?.[1])
     return false;
   return /\bOR\b/i.test(where[1]);
+}
+function collapsesRows(sql, sorts = false) {
+  const s = blankQuotedIdents(outerQuerySql(sql));
+  return sorts && /\bLIMIT\b/i.test(s) || /\bLIMIT\s+[^,]+,/i.test(s) || /\b(?:OFFSET|DISTINCT|GROUP\s+BY|HAVING|INTERSECT|EXCEPT|UNION)\b/i.test(s) || /\b(?:COUNT|SUM|TOTAL|AVG|MIN|MAX|GROUP_CONCAT|STRING_AGG|JSON_GROUP_ARRAY|JSON_GROUP_OBJECT)\s*\(/i.test(s);
 }
 function hasSelectStarNoLimit(sql) {
   const normalized = outerQuerySql(sql).replace(/\s+/g, " ").trim();
@@ -552,6 +556,11 @@ function measureRowsRead(db, plan, resultRows, aliases = new Map) {
     skipped
   };
 }
+function integerPrimaryKey(db, table) {
+  const keys = db.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all().filter((c) => Number(c.pk) > 0);
+  const only = keys.length === 1 ? keys[0] : undefined;
+  return only && /^integer$/i.test(String(only.type)) ? String(only.name) : undefined;
+}
 function xrayQuery(db, sql, params = []) {
   assertSelectOnly(sql);
   const aliases = extractTableAliases(sql);
@@ -582,8 +591,16 @@ function xrayQuery(db, sql, params = []) {
   const indexCols = new Set;
   for (const step of plan) {
     if (step.kind === "SEARCH" && step.indexColumns) {
-      for (const c of step.indexColumns)
+      for (const c of step.indexColumns) {
         indexCols.add(c.toLowerCase());
+        if (c.toLowerCase() === "rowid") {
+          for (const table of measured.searchedTables) {
+            const key = integerPrimaryKey(db, table);
+            if (key)
+              indexCols.add(key.toLowerCase());
+          }
+        }
+      }
     }
   }
   const residual = whereColumns.filter((c) => !indexCols.has(c.toLowerCase()));
@@ -593,6 +610,14 @@ function xrayQuery(db, sql, params = []) {
       code: "RESIDUAL_FILTER",
       message: `SEARCH uses index but residual unindexed WHERE filters remain: ${residual.join(", ")} \u2014 rows_read is a lower bound`,
       columns: residual
+    });
+  }
+  const searches = plan.filter((p) => p.kind === "SEARCH").length;
+  const partialCount = searches > 0 && (searches > 1 || measured.scannedTables.length > 0 || collapsesRows(sql, plan.some((p) => p.usesTempBTree)));
+  if (partialCount) {
+    findings.push({
+      code: "PARTIAL_COUNT",
+      message: "Index probes read more rows than this count shows (join, sorted LIMIT, OFFSET, DISTINCT or aggregate) \u2014 rows_read is a lower bound"
     });
   }
   const hasTempOrder = plan.some((p) => p.usesTempBTree);
@@ -621,7 +646,7 @@ function xrayQuery(db, sql, params = []) {
     plan,
     findings,
     rows_read: measured.rows_read,
-    rows_read_is_lower_bound: residualFilter,
+    rows_read_is_lower_bound: residualFilter || partialCount,
     result_rows: resultRows.length,
     est_usd: estUsd(measured.rows_read),
     whereColumns,
@@ -813,7 +838,7 @@ Commands:
 Notes:
   rows_read is measured on the live DB (COUNT(*) for SCANs). est_usd is a
   parametric projection at $0.001 / 1M rows read \u2014 not measured billing.
-  SEARCH with residual unindexed WHERE filters marks rows_read as a lower bound.
+  SEARCH with residual WHERE filters, joins or aggregates marks rows_read as a lower bound.
 `);
 }
 var VALUE_FLAGS = new Set([
@@ -1034,4 +1059,4 @@ async function main() {
 }
 await main();
 
-//# debugId=5E2E1026F35AF04A64756E2164756E21
+//# debugId=60C2F661C4B22C2664756E2164756E21

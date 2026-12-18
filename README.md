@@ -150,6 +150,7 @@ rowguard xray --db ./app.sqlite --sql 'SELECT ...' [--param V ...] \
 
 - Local X-ray measures scan cost via live `COUNT(*)` / result cardinality — it mirrors D1’s “rows examined” idea but is not byte-identical to Cloudflare’s internal counter.
 - **SEARCH + residual filters:** when the planner uses an index for some `WHERE` columns but other predicates remain unindexed, `rows_read` is marked `rows_read_is_lower_bound: true` (index probe / result cardinality), not full residual cost. See finding `RESIDUAL_FILTER`.
+- **SEARCH + fewer result rows:** joins, sorted `LIMIT`, `OFFSET`, `DISTINCT` and aggregates read more index rows than they return. `rows_read` is marked as a lower bound here too. See finding `PARTIAL_COUNT`.
 - `est_usd` ignores included monthly allotments unless you opt into `beyondIncluded` in `pricing.ts` helpers.
 - Breaker `first()` / `raw()` are implemented via paths that expose `meta.rows_read` (run/all under the hood) so trips stay honest.
 - **`raw()` duplicate columns:** column order follows `Object.keys(row)`; duplicate SQL column names are not preserved — prefer `.all()` when names may collide.

@@ -29,7 +29,7 @@ Commands:
 Notes:
   rows_read is measured on the live DB (COUNT(*) for SCANs). est_usd is a
   parametric projection at $0.001 / 1M rows read — not measured billing.
-  SEARCH with residual unindexed WHERE filters marks rows_read as a lower bound.
+  SEARCH with residual WHERE filters, joins or aggregates marks rows_read as a lower bound.
 `);
 }
 

@@ -4,8 +4,9 @@
  * Measured rows_read come from real COUNT(*) / result cardinality on the open DB.
  * Never invents sqlite_stat1 stats. est_usd is parametric (see pricing.ts).
  *
- * Caveat: SEARCH plans with residual unindexed WHERE predicates report rows_read
- * as a lower bound (index probe size / result cardinality), not full residual cost.
+ * Caveat: SEARCH steps are measured by result cardinality. With residual WHERE
+ * predicates, joins, sorted LIMIT, OFFSET, DISTINCT or aggregates, rows_read is
+ * a lower bound.
  */
 
 import { estUsd } from "./pricing.ts";
@@ -20,7 +21,7 @@ export interface PlanStep {
   kind: PlanKind;
   table?: string;
   index?: string;
-  /** Equality columns from SEARCH … (col=?) detail, when present. */
+  /** Columns the index constrains, from SEARCH … (a=? AND b>?) detail, when present. */
   indexColumns?: string[];
   usesTempBTree: boolean;
 }
@@ -33,6 +34,7 @@ export interface XrayFinding {
     | "SELECT_STAR_NO_LIMIT"
     | "TEMP_B_TREE"
     | "RESIDUAL_FILTER"
+    | "PARTIAL_COUNT"
     | "SKIPPED_RELATION";
   message: string;
   columns?: string[];
@@ -50,8 +52,9 @@ export interface XrayResult {
   /** Measured rows examined (real counts on this DB — not sqlite_stat1). */
   rows_read: number;
   /**
-   * True when SEARCH used an index but WHERE has residual unindexed predicates —
-   * rows_read is then a lower bound, not full residual scan cost.
+   * True when index probes are not fully counted in rows_read: residual WHERE
+   * filters, joins, or a result made smaller by a sorted LIMIT, OFFSET,
+   * DISTINCT or aggregates.
    */
   rows_read_is_lower_bound: boolean;
   /** Rows returned by executing the query. */
@@ -437,7 +440,7 @@ function classifyDetail(detail: string): Pick<
 
   const colsMatch = rest.match(/^\s*\(([^)]*)\)/);
   if (colsMatch?.[1] && kind === "SEARCH") {
-    const colRe = new RegExp(String.raw`^(${IDENT_TOKEN})\s*=`, "i");
+    const colRe = new RegExp(String.raw`^(${IDENT_TOKEN})\s*[=<>]`, "i");
     out.indexColumns = colsMatch[1]
       .split(/\s+AND\s+/i)
       .map((p) => {
@@ -545,6 +548,20 @@ export function hasOrWhere(sql: string): boolean {
   );
   if (!where?.[1]) return false;
   return /\bOR\b/i.test(where[1]);
+}
+
+/**
+ * True when the outer query can return fewer rows than its index probes read.
+ * A plain LIMIT stops early, so it only counts when a sort reads everything first.
+ */
+export function collapsesRows(sql: string, sorts = false): boolean {
+  const s = blankQuotedIdents(outerQuerySql(sql));
+  return (
+    (sorts && /\bLIMIT\b/i.test(s)) ||
+    /\bLIMIT\s+[^,]+,/i.test(s) ||
+    /\b(?:OFFSET|DISTINCT|GROUP\s+BY|HAVING|INTERSECT|EXCEPT|UNION)\b/i.test(s) ||
+    /\b(?:COUNT|SUM|TOTAL|AVG|MIN|MAX|GROUP_CONCAT|STRING_AGG|JSON_GROUP_ARRAY|JSON_GROUP_OBJECT)\s*\(/i.test(s)
+  );
 }
 
 export function hasSelectStarNoLimit(sql: string): boolean {
@@ -703,6 +720,16 @@ export function measureRowsRead(
   };
 }
 
+/** The column that aliases rowid, if the table declares one. */
+function integerPrimaryKey(db: SqliteDatabase, table: string): string | undefined {
+  const keys = db
+    .prepare(`PRAGMA table_info(${quoteIdent(table)})`)
+    .all()
+    .filter((c) => Number(c.pk) > 0);
+  const only = keys.length === 1 ? keys[0] : undefined;
+  return only && /^integer$/i.test(String(only.type)) ? String(only.name) : undefined;
+}
+
 export function xrayQuery(
   db: SqliteDatabase,
   sql: string,
@@ -739,7 +766,16 @@ export function xrayQuery(
   const indexCols = new Set<string>();
   for (const step of plan) {
     if (step.kind === "SEARCH" && step.indexColumns) {
-      for (const c of step.indexColumns) indexCols.add(c.toLowerCase());
+      for (const c of step.indexColumns) {
+        indexCols.add(c.toLowerCase());
+        // "INTEGER PRIMARY KEY (rowid=?)" is the declared key column.
+        if (c.toLowerCase() === "rowid") {
+          for (const table of measured.searchedTables) {
+            const key = integerPrimaryKey(db, table);
+            if (key) indexCols.add(key.toLowerCase());
+          }
+        }
+      }
     }
   }
   const residual = whereColumns.filter((c) => !indexCols.has(c.toLowerCase()));
@@ -753,6 +789,18 @@ export function xrayQuery(
       code: "RESIDUAL_FILTER",
       message: `SEARCH uses index but residual unindexed WHERE filters remain: ${residual.join(", ")} — rows_read is a lower bound`,
       columns: residual,
+    });
+  }
+
+  const searches = plan.filter((p) => p.kind === "SEARCH").length;
+  const partialCount =
+    searches > 0 &&
+    (searches > 1 || measured.scannedTables.length > 0 || collapsesRows(sql, plan.some((p) => p.usesTempBTree)));
+  if (partialCount) {
+    findings.push({
+      code: "PARTIAL_COUNT",
+      message:
+        "Index probes read more rows than this count shows (join, sorted LIMIT, OFFSET, DISTINCT or aggregate) — rows_read is a lower bound",
     });
   }
 
@@ -783,7 +831,7 @@ export function xrayQuery(
     plan,
     findings,
     rows_read: measured.rows_read,
-    rows_read_is_lower_bound: residualFilter,
+    rows_read_is_lower_bound: residualFilter || partialCount,
     result_rows: resultRows.length,
     est_usd: estUsd(measured.rows_read),
     whereColumns,

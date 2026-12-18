@@ -4,8 +4,9 @@
  * Measured rows_read come from real COUNT(*) / result cardinality on the open DB.
  * Never invents sqlite_stat1 stats. est_usd is parametric (see pricing.ts).
  *
- * Caveat: SEARCH plans with residual unindexed WHERE predicates report rows_read
- * as a lower bound (index probe size / result cardinality), not full residual cost.
+ * Caveat: SEARCH steps are measured by result cardinality. With residual WHERE
+ * predicates, joins, sorted LIMIT, OFFSET, DISTINCT or aggregates, rows_read is
+ * a lower bound.
  */
 import type { SqliteDatabase } from "./sqlite.ts";
 export type PlanKind = "SCAN" | "SEARCH" | "OTHER";
@@ -16,12 +17,12 @@ export interface PlanStep {
     kind: PlanKind;
     table?: string;
     index?: string;
-    /** Equality columns from SEARCH … (col=?) detail, when present. */
+    /** Columns the index constrains, from SEARCH … (a=? AND b>?) detail, when present. */
     indexColumns?: string[];
     usesTempBTree: boolean;
 }
 export interface XrayFinding {
-    code: "FULL_SCAN" | "UNINDEXED_WHERE" | "UNINDEXED_ORDER_BY" | "SELECT_STAR_NO_LIMIT" | "TEMP_B_TREE" | "RESIDUAL_FILTER" | "SKIPPED_RELATION";
+    code: "FULL_SCAN" | "UNINDEXED_WHERE" | "UNINDEXED_ORDER_BY" | "SELECT_STAR_NO_LIMIT" | "TEMP_B_TREE" | "RESIDUAL_FILTER" | "PARTIAL_COUNT" | "SKIPPED_RELATION";
     message: string;
     columns?: string[];
 }
@@ -36,8 +37,9 @@ export interface XrayResult {
     /** Measured rows examined (real counts on this DB — not sqlite_stat1). */
     rows_read: number;
     /**
-     * True when SEARCH used an index but WHERE has residual unindexed predicates —
-     * rows_read is then a lower bound, not full residual scan cost.
+     * True when index probes are not fully counted in rows_read: residual WHERE
+     * filters, joins, or a result made smaller by a sorted LIMIT, OFFSET,
+     * DISTINCT or aggregates.
      */
     rows_read_is_lower_bound: boolean;
     /** Rows returned by executing the query. */
@@ -83,6 +85,11 @@ export declare function extractOrderByColumns(sql: string): string[];
 export declare function hasLeadingWildcardLike(sql: string): boolean;
 /** Detect multi-branch OR in WHERE (best-effort; skips synthesizing OR indexes). */
 export declare function hasOrWhere(sql: string): boolean;
+/**
+ * True when the outer query can return fewer rows than its index probes read.
+ * A plain LIMIT stops early, so it only counts when a sort reads everything first.
+ */
+export declare function collapsesRows(sql: string, sorts?: boolean): boolean;
 export declare function hasSelectStarNoLimit(sql: string): boolean;
 /** Quote a SQL identifier (exported for index-synth). */
 export declare function quoteIdent(id: string): string;

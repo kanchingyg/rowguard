@@ -43,6 +43,7 @@ const RULES: FlaregateInfectedRule[] = [
       "test/cli-demo.test.ts",
       "test/engineer2.test.ts",
       "test/index-synth.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/pass3b.test.ts",
@@ -58,6 +59,7 @@ const RULES: FlaregateInfectedRule[] = [
       "test/cli-demo.test.ts",
       "test/engineer2.test.ts",
       "test/index-synth.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/pass3b.test.ts",
@@ -70,6 +72,7 @@ const RULES: FlaregateInfectedRule[] = [
     infects: [
       "src/cli.ts",
       "test/cli-demo.test.ts",
+      "test/lower-bound.test.ts",
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/redteam.test.ts",
