@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Node >=22 smoke: breaker trip, node:sqlite open, dist/cli.js syntax.
+ * Node >=22 smoke: breaker trip, node:sqlite open, dist/cli.js syntax + demo run.
  * Run after `bun run build`.
  */
 import { readFileSync, existsSync } from "node:fs";
@@ -34,6 +34,14 @@ if (shebang !== "#!/usr/bin/env node") {
 const check = spawnSync(process.execPath, ["--check", cliPath], { encoding: "utf8" });
 if (check.status !== 0) {
   console.error(check.stderr || check.stdout);
+  process.exit(1);
+}
+
+// The published bin says `node`: run it, not only parse it.
+const demo = spawnSync(process.execPath, [cliPath, "demo", "--rows", "2000"], { encoding: "utf8" });
+if (demo.status !== 0 || !demo.stdout.includes("OK — index cut measured rows_read by >99%")) {
+  console.error("FAIL: node dist/cli.js demo");
+  console.error(demo.stderr || demo.stdout);
   process.exit(1);
 }
 

@@ -275,6 +275,19 @@ describe("createRowGuard D1", () => {
     expect(trips[0]?.rowsRead).toBe(100);
   });
 
+  test("batch request trip names the statement that crossed the limit", async () => {
+    const trips: { scope: string; sql?: string; rowsRead: number }[] = [];
+    const rg = createRowGuard({ maxRowsPerRequest: 250, onTrip: (info) => trips.push(info) });
+    const db = rg.wrapD1(mockD1(100));
+    await expect(
+      db.batch([db.prepare("SELECT a"), db.prepare("SELECT b"), db.prepare("SELECT c"), db.prepare("SELECT d")]),
+    ).rejects.toBeInstanceOf(RowGuardTripError);
+    expect(trips).toHaveLength(1);
+    expect(trips[0]?.scope).toBe("request");
+    expect(trips[0]?.sql).toBe("SELECT c");
+    expect(trips[0]?.rowsRead).toBe(400);
+  });
+
   // #10 — raw({ columnNames: true }) on empty results returns [].
   test("raw({ columnNames: true }) returns [] on empty results", async () => {
     const rg = createRowGuard();

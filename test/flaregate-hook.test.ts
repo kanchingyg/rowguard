@@ -29,6 +29,13 @@ describe("flaregateHook", () => {
     expect(infected).toContain("src/cli.ts");
   });
 
+  test("reports the package version", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string };
+    const jsr = JSON.parse(readFileSync(join(ROOT, "jsr.json"), "utf8")) as { version: string };
+    expect(flaregateHook.version).toBe(pkg.version);
+    expect(jsr.version).toBe(pkg.version);
+  });
+
   test("exposes verification commands", () => {
     expect(flaregateHook.testCommands()).toContain("bun run test");
   });

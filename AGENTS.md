@@ -73,7 +73,7 @@ node --check dist/breaker.min.js
 
 - Vitest + Miniflare Node adapter integration tests against real `D1Database` / DO SQL bindings.
 - Dogfood fixtures captured from local D1 apps (real schemas, not only synthetic `orders`).
-- npm + JSR release workflow (tags, provenance, changelog automation).
+- npm + JSR release workflow (tags, provenance, changelog automation). The unscoped npm name `rowguard` is taken by an unrelated package (supabase-community RLS DSL), so the npm release needs a scoped name; JSR already uses `@augusto/rowguard`.
 - Correlating `watch` findings back to `xray` (pull the statement, X-ray it against a local copy).
 
 ## Collaboration notes

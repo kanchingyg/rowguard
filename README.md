@@ -33,7 +33,14 @@ flowchart LR
     APP --> BR --> D1
     APP --> BR --> DO
   end
+  subgraph account [Cloudflare account]
+    GQL[(D1 GraphQL analytics)]
+    WATCH[rowguard watch]
+    WATCH --> GQL
+  end
   XRAY -->|"verified CREATE INDEX"| APP
+  D1 -.->|"rows read, minutes later"| GQL
+  WATCH -->|"alert / exit 2"| XRAY
 ```
 
 ```
@@ -51,11 +58,15 @@ flowchart LR
 
 ## Install
 
+Not on npm or JSR yet. **Do not run `npm install rowguard`**: that npm name belongs to an unrelated package (a Postgres row-level-security DSL). Install from GitHub; `dist/` is committed, so no build step runs:
+
 ```bash
-bun add rowguard
+bun add git+https://github.com/kanchingyg/rowguard.git
 # or
-npm install rowguard
+npm install git+https://github.com/kanchingyg/rowguard.git
 ```
+
+The package name inside `package.json` is `rowguard`, so imports stay `rowguard` and `rowguard/breaker`.
 
 ## 1-command demo
 
@@ -143,6 +154,7 @@ const rows = sql.exec("SELECT * FROM messages WHERE room_id = ?", roomId).toArra
 rowguard demo [--rows N] [--user-id N] [--status paid|pending]
 rowguard xray --db ./app.sqlite --sql 'SELECT ...' [--param V ...] \
   [--fail-on-scan] [--max-rows N]
+rowguard watch [--since 24h] [--max-rows-per-run N] ...   # see "Watch D1 analytics"
 ```
 
 `--fail-on-scan` / `--max-rows` exit with code **2** when the gate trips (CI-friendly). Missing `--db` paths exit **1** without creating empty files.

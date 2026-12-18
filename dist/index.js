@@ -249,10 +249,13 @@ function createRowGuard(options = {}) {
       async batch(statements) {
         const results = await db.batch(statements.map(unwrapStmt));
         let pending;
+        let over = -1;
         for (let i = 0;i < results.length; i++) {
           const raw = results[i]?.meta?.rows_read;
           const n = Number.isFinite(raw) ? Math.max(0, raw) : 0;
           requestRows += n;
+          if (over < 0 && maxRequest !== undefined && requestRows > maxRequest)
+            over = i;
           const sql = stmtSql(statements[i]);
           if (maxQuery !== undefined && n > maxQuery && !pending) {
             pending = { scope: "query", rowsRead: n, limit: maxQuery };
@@ -262,7 +265,7 @@ function createRowGuard(options = {}) {
         }
         if (!pending && maxRequest !== undefined && requestRows > maxRequest) {
           pending = { scope: "request", rowsRead: requestRows, limit: maxRequest };
-          const sql = stmtSql(statements[0]);
+          const sql = stmtSql(statements[over]);
           if (sql !== undefined)
             pending.sql = sql;
         }
@@ -1528,4 +1531,4 @@ export {
   xrayQuery
 };
 
-//# debugId=D73108B4B9C4BF0464756E2164756E21
+//# debugId=2D9AD6ECFCF3B8D164756E2164756E21
