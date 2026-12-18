@@ -10,7 +10,8 @@ src/xray.ts             EXPLAIN QUERY PLAN parser + measured rows_read X-ray.
 src/index-synth.ts      CREATE INDEX candidate synth + empirical before/after verifier.
 src/pricing.ts          Parametric est_usd only (D1 paid marginal rate). Never “measured spend”.
 src/sqlite.ts           bun:sqlite / node:sqlite adapter for local X-ray + CLI.
-src/cli.ts              CLI entry: `rowguard demo`, `rowguard xray`.
+src/watch.ts            D1 GraphQL analytics fetch + thresholds + webhook alert. fetch only.
+src/cli.ts              CLI entry: `rowguard demo`, `rowguard xray`, `rowguard watch`.
 src/flaregate-hook.ts   Plugin hook for flaregate infected-file test gate.
 src/index.ts            Library barrel (re-exports). Not the tiny breaker entry.
 scripts/build.ts        Emits dist/, minifies breaker, enforces <2 KB gzip budget.
@@ -24,6 +25,7 @@ dist/                   Precompiled publish artifacts (committed after build for
 |------|------|----------|
 | `breaker` | D1 + DO SQLite wrappers, trip errors, request counters | Import Node/Bun APIs, SQLite, CLI, pricing, xray |
 | `xray` / `index-synth` | Local plan analysis + verified indexes | Fake Cloudflare account caps; invent `sqlite_stat1` |
+| `watch` | Cloudflare-reported D1 row counts, thresholds, alerts | Import Node/Bun APIs (runs in Workers); call its numbers measured or billed |
 | `cli` | UX + demo seed | Change breaker size budget |
 | `flaregate-hook` | Infected-file mapping + test commands | Spawn MCP / agent wrappers |
 
@@ -60,7 +62,8 @@ node --check dist/breaker.min.js
 
 - `rowguard/breaker` — D1 `prepare`/`bind`/`all`/`first`/`run`/`raw`/`batch` + DO `SqlStorage.exec` cursor wrap; `maxRowsPerQuery` / `maxRowsPerRequest`; `mode: throw|warn`; `onTrip`; `RowGuardTripError`.
 - Local X-ray + index synthesizer + empirical verifier.
-- CLI `demo` / `xray`.
+- CLI `demo` / `xray` / `watch`.
+- `watch`: D1 GraphQL analytics (`d1QueriesAdaptiveGroups`, `d1AnalyticsAdaptiveGroups`) → thresholds → text / JSON / webhook, exit 2 on findings.
 - Tests, typecheck, build, size gate.
 - Docs: `AGENTS.md`, `ETHOS.md`, `README.md`.
 - Dual license note for breaker (MIT OR Apache-2.0); package default MIT.
@@ -71,7 +74,7 @@ node --check dist/breaker.min.js
 - Vitest + Miniflare Node adapter integration tests against real `D1Database` / DO SQL bindings.
 - Dogfood fixtures captured from local D1 apps (real schemas, not only synthetic `orders`).
 - npm + JSR release workflow (tags, provenance, changelog automation).
-- Account-level GraphQL analytics correlator (out of breaker scope by design).
+- Correlating `watch` findings back to `xray` (pull the statement, X-ray it against a local copy).
 
 ## Collaboration notes
 

@@ -1,7 +1,7 @@
 {
   "name": "rowguard",
   "version": "0.1.0",
-  "description": "Cloudflare D1 & Durable Objects SQLite row-read cost X-ray, verified CREATE INDEX synthesizer, and <2 KB zero-dep runtime circuit breaker",
+  "description": "Cloudflare D1 & Durable Objects SQLite row-read cost X-ray, verified CREATE INDEX synthesizer, <2 KB zero-dep runtime circuit breaker, and D1 analytics watch",
   "type": "module",
   "license": "MIT",
   "author": "Augusto Cerrutti",

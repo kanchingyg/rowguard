@@ -6,6 +6,7 @@ export { createRowGuard, RowGuardTripError, type D1Like, type D1PreparedStatemen
 export { estUsd, projectRowsAtScale, USD_PER_MILLION_ROWS_READ, WORKERS_PAID_INCLUDED_ROWS_READ_PER_MONTH, type EstUsdOptions, } from "./pricing.ts";
 export { assertSelectOnly, extractCteNames, extractOrderByColumnRefs, extractOrderByColumns, extractTableAliases, extractWhereColumnRefs, extractWhereColumns, hasLeadingWildcardLike, hasOrWhere, hasSelectStarNoLimit, measureRowsRead, outerQuerySql, parseExplainQueryPlan, quoteIdent, stripSqlCommentsAndStrings, unwrapIdent, xrayQuery, type ColumnRef, type PlanKind, type PlanStep, type XrayFinding, type XrayResult, } from "./xray.ts";
 export { assertIndexDdl, buildIndexName, extractPrimaryTable, synthesizeIndexes, tableColumnNames, verifyIndex, type IndexCandidate, type VerifyIndexOptions, type VerifyReport, } from "./index-synth.ts";
+export { buildD1UsageRequests, CLOUDFLARE_GRAPHQL_ENDPOINT, evaluateD1Usage, fetchD1Usage, formatWatchAlert, parseD1DatabaseStats, parseD1QueryStats, parseWindow, sendWatchAlert, type D1DatabaseStat, type D1QueryStat, type D1Usage, type D1UsageRequest, type WatchFinding, type WatchFindingKind, type WatchThresholds, } from "./watch.ts";
 export { openSqlite, type SqliteDatabase, type SqliteStatement } from "./sqlite.ts";
 export { flaregateHook } from "./flaregate-hook.ts";
 //# sourceMappingURL=index.d.ts.map

@@ -1,23 +1,35 @@
 #!/usr/bin/env node
 /**
- * rowguard CLI — `rowguard xray` and `rowguard demo`.
+ * rowguard CLI — `rowguard xray`, `rowguard demo` and `rowguard watch`.
  */
 
 import { existsSync } from "node:fs";
 import { verifyIndex } from "./index-synth.ts";
 import { estUsd, projectRowsAtScale } from "./pricing.ts";
 import { openSqlite } from "./sqlite.ts";
+import {
+  evaluateD1Usage,
+  fetchD1Usage,
+  formatWatchAlert,
+  parseWindow,
+  sendWatchAlert,
+  type WatchThresholds,
+} from "./watch.ts";
 import { xrayQuery } from "./xray.ts";
 
 const DEMO_SQL =
   "SELECT id, user_id, status, amount_cents FROM orders WHERE user_id = ? AND status = ? ORDER BY created_at DESC";
 
 function printHelp(): void {
-  console.log(`rowguard — D1 / DO SQLite row-read X-ray + verified index synth
+  console.log(`rowguard — D1 / DO SQLite row-read X-ray, verified index synth, analytics watch
 
 Usage:
   rowguard demo [--rows N] [--user-id N] [--status paid|pending]
   rowguard xray --db PATH --sql SQL [--param V ...] [--fail-on-scan] [--max-rows N]
+  rowguard watch [--account ID] [--database ID] [--since 24h] [--limit N]
+                 [--max-rows-per-run N] [--max-read-ratio N]
+                 [--max-rows-per-query N] [--max-rows-per-db N]
+                 [--webhook https://…] [--json]
   rowguard help
 
 Commands:
@@ -25,11 +37,19 @@ Commands:
          CREATE INDEX, re-measure, and prove the rows_read drop.
   xray   Run EXPLAIN QUERY PLAN + measured rows_read on an existing SQLite file.
          Exit 2 when --fail-on-scan trips or --max-rows is exceeded (CI gate).
+  watch  Read rows read per statement and per database from Cloudflare's D1
+         analytics (GraphQL API) and flag what crosses a threshold. Exit 2 when
+         anything does; --webhook also posts the alert. Needs
+         CLOUDFLARE_API_TOKEN (Account Analytics Read) and --account or
+         CLOUDFLARE_ACCOUNT_ID. Defaults: --max-rows-per-run 100000,
+         --max-read-ratio 1000; the window totals are off unless set.
 
 Notes:
   rows_read is measured on the live DB (COUNT(*) for SCANs). est_usd is a
   parametric projection at $0.001 / 1M rows read — not measured billing.
   SEARCH with residual WHERE filters, joins or aggregates marks rows_read as a lower bound.
+  watch figures are reported by Cloudflare analytics (per-statement ones are
+  sampled estimates) and arrive minutes late; the breaker is the in-request stop.
 `);
 }
 
@@ -41,11 +61,32 @@ const VALUE_FLAGS = new Set([
   "user-id",
   "status",
   "max-rows",
+  "account",
+  "database",
+  "since",
+  "limit",
+  "max-rows-per-run",
+  "max-read-ratio",
+  "max-rows-per-query",
+  "max-rows-per-db",
+  "webhook",
 ]);
 
 const COMMAND_FLAGS: Record<string, readonly string[]> = {
   demo: ["rows", "user-id", "status"],
   xray: ["db", "sql", "param", "fail-on-scan", "max-rows"],
+  watch: [
+    "account",
+    "database",
+    "since",
+    "limit",
+    "max-rows-per-run",
+    "max-read-ratio",
+    "max-rows-per-query",
+    "max-rows-per-db",
+    "webhook",
+    "json",
+  ],
 };
 
 /** A mistyped gate flag must fail loudly, not pass CI. */
@@ -272,6 +313,53 @@ async function runXray(
   }
 }
 
+function optionalNonNegative(raw: string | boolean | undefined, flag: string): number | undefined {
+  if (raw === undefined) return undefined;
+  return requireNonNegativeInt(raw, flag, 0);
+}
+
+async function runWatch(
+  flags: Record<string, string | boolean>,
+  env: Record<string, string | undefined> = process.env,
+  doFetch: typeof fetch = fetch,
+): Promise<void> {
+  const apiToken = env.CLOUDFLARE_API_TOKEN ?? "";
+  const accountId = String(flags.account ?? env.CLOUDFLARE_ACCOUNT_ID ?? "");
+  if (!apiToken) {
+    // The token is read from the environment only, so it never lands in shell history.
+    throw new Error("rowguard watch needs CLOUDFLARE_API_TOKEN (Account Analytics Read)");
+  }
+  if (!accountId) throw new Error("rowguard watch needs --account ID or CLOUDFLARE_ACCOUNT_ID");
+  const windowMs = parseWindow(String(flags.since ?? "24h"));
+  const until = new Date();
+  const since = new Date(until.getTime() - windowMs);
+  const thresholds: WatchThresholds = {
+    maxRowsReadPerRun: optionalNonNegative(flags["max-rows-per-run"], "--max-rows-per-run") ?? 100_000,
+    maxReadPerReturnedRatio: optionalNonNegative(flags["max-read-ratio"], "--max-read-ratio") ?? 1_000,
+    maxRowsReadPerQuery: optionalNonNegative(flags["max-rows-per-query"], "--max-rows-per-query"),
+    maxRowsReadPerDatabase: optionalNonNegative(flags["max-rows-per-db"], "--max-rows-per-db"),
+  };
+  const usage = await fetchD1Usage({
+    accountId,
+    apiToken,
+    since,
+    until,
+    databaseId: typeof flags.database === "string" ? flags.database : undefined,
+    limit: requirePositiveInt(flags.limit, "--limit", 50),
+    fetch: doFetch,
+  });
+  const findings = evaluateD1Usage(usage, thresholds);
+  if (flags.json) {
+    console.log(JSON.stringify({ since: usage.since, until: usage.until, thresholds, findings, usage }, null, 2));
+  } else {
+    console.log(formatWatchAlert(usage, findings));
+  }
+  if (findings.length > 0) {
+    if (typeof flags.webhook === "string") await sendWatchAlert(flags.webhook, usage, findings, doFetch);
+    process.exitCode = 2;
+  }
+}
+
 async function main(): Promise<void> {
   try {
     const { cmd, flags, params } = parseArgs(process.argv.slice(2));
@@ -281,6 +369,9 @@ async function main(): Promise<void> {
         break;
       case "xray":
         await runXray(flags, params);
+        break;
+      case "watch":
+        await runWatch(flags);
         break;
       case "help":
       case "--help":

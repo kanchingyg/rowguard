@@ -63,6 +63,25 @@ export {
   type VerifyReport,
 } from "./index-synth.ts";
 
+export {
+  buildD1UsageRequests,
+  CLOUDFLARE_GRAPHQL_ENDPOINT,
+  evaluateD1Usage,
+  fetchD1Usage,
+  formatWatchAlert,
+  parseD1DatabaseStats,
+  parseD1QueryStats,
+  parseWindow,
+  sendWatchAlert,
+  type D1DatabaseStat,
+  type D1QueryStat,
+  type D1Usage,
+  type D1UsageRequest,
+  type WatchFinding,
+  type WatchFindingKind,
+  type WatchThresholds,
+} from "./watch.ts";
+
 export { openSqlite, type SqliteDatabase, type SqliteStatement } from "./sqlite.ts";
 
 export { flaregateHook } from "./flaregate-hook.ts";

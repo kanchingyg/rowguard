@@ -1,6 +1,6 @@
 # rowguard
 
-Cloudflare **D1** and **Durable Objects SQLite** row-read cost X-ray, verified `CREATE INDEX` synthesizer, and **&lt;2 KB** zero-dependency synchronous runtime circuit breaker.
+Cloudflare **D1** and **Durable Objects SQLite** row-read cost X-ray, verified `CREATE INDEX` synthesizer, **&lt;2 KB** zero-dependency synchronous runtime circuit breaker, and a D1 analytics watch that flags the statements and databases behind a row-read bill.
 
 Library + CLI. Not a web app.
 
@@ -9,10 +9,11 @@ Library + CLI. Not a web app.
 1. **X-ray** — parse `EXPLAIN QUERY PLAN`, flag `SCAN` vs `SEARCH`, unindexed `WHERE` / `ORDER BY`, and `SELECT *` without `LIMIT`. Report **measured** `rows_read` from the live local DB (table `COUNT(*)` on scans). Report **parametric** `est_usd` separately (`$0.001` / 1M rows read, Workers Paid marginal rate).
 2. **Index synth + verify** — propose `CREATE INDEX`, apply it, re-run the query, prove the measured `rows_read` drop.
 3. **Runtime breaker** (`rowguard/breaker`) — wrap D1 statements and DO `SqlStorage.exec`, enforce `maxRowsPerQuery` / `maxRowsPerRequest`, `throw` or `warn`, structured `onTrip` / `RowGuardTripError`.
+4. **Watch** (`rowguard watch`) — read rows read per statement and per database from Cloudflare's D1 analytics (GraphQL API), compare them with thresholds, print or post an alert, exit **2** when anything crosses. Works across every Worker and isolate on the account, which the breaker cannot see.
 
 ## What it is built to do
 
-Stop silent full-table scans from turning into surprise D1 / DO SQLite invoices. Workers Paid spend limits do not cap `rows_read`. This package gives you **proof before deploy** (CLI) and **tripwires in the isolate** (breaker) — not a global account kill switch.
+Stop silent full-table scans from turning into surprise D1 / DO SQLite invoices. Workers Paid spend limits do not cap `rows_read`. This package gives you **proof before deploy** (CLI), **tripwires in the isolate** (breaker) and an **account-wide look at what is reading the most** (watch) — not a global account kill switch.
 
 ## Architecture
 
@@ -146,6 +147,45 @@ rowguard xray --db ./app.sqlite --sql 'SELECT ...' [--param V ...] \
 
 `--fail-on-scan` / `--max-rows` exit with code **2** when the gate trips (CI-friendly). Missing `--db` paths exit **1** without creating empty files.
 
+## Watch D1 analytics
+
+```bash
+export CLOUDFLARE_API_TOKEN=…        # needs Account Analytics Read
+export CLOUDFLARE_ACCOUNT_ID=…
+rowguard watch --since 24h \
+  [--database ID] [--limit 50] \
+  [--max-rows-per-run 100000] [--max-read-ratio 1000] \
+  [--max-rows-per-query N] [--max-rows-per-db N] \
+  [--webhook https://hooks.slack.com/…] [--json]
+```
+
+| Threshold | Fires when | Default |
+|-----------|-----------|---------|
+| `--max-rows-per-run` | a statement reads more rows per execution on average (full scans) | 100,000 |
+| `--max-read-ratio` | a statement reads more rows per row returned (missing index on a filter); skipped under 10,000 rows read | 1,000 |
+| `--max-rows-per-query` | one statement's rows read in the window | off |
+| `--max-rows-per-db` | one database's rows read in the window | off |
+
+Exit **2** when any threshold is crossed (so a cron or CI step fails), **1** on errors. With `--webhook` (https only) the alert is posted as `{ text, content, findings }`: `text` for Slack, `content` for Discord, `findings` for anything else. The token is read only from the environment so it stays out of shell history.
+
+Statement figures come from `d1QueriesAdaptiveGroups`; database totals from `d1AnalyticsAdaptiveGroups` (the same datasets as `wrangler d1 insights` and the dashboard). Bound parameters are not captured by Cloudflare, so statements group by SQL text.
+
+From a Worker on a cron trigger (the module uses only `fetch`):
+
+```ts
+import { evaluateD1Usage, fetchD1Usage, sendWatchAlert } from "rowguard";
+
+export default {
+  async scheduled(_event: ScheduledController, env: { CF_API_TOKEN: string; CF_ACCOUNT_ID: string; ALERT_WEBHOOK: string }) {
+    const until = new Date();
+    const since = new Date(until.getTime() - 6 * 3_600_000);
+    const usage = await fetchD1Usage({ accountId: env.CF_ACCOUNT_ID, apiToken: env.CF_API_TOKEN, since, until });
+    const findings = evaluateD1Usage(usage, { maxRowsReadPerRun: 100_000, maxRowsReadPerDatabase: 1_000_000_000 });
+    if (findings.length > 0) await sendWatchAlert(env.ALERT_WEBHOOK, usage, findings);
+  },
+};
+```
+
 ## Honest limitations
 
 - Local X-ray measures scan cost via live `COUNT(*)` / result cardinality — it mirrors D1’s “rows examined” idea but is not byte-identical to Cloudflare’s internal counter.
@@ -157,6 +197,7 @@ rowguard xray --db ./app.sqlite --sql 'SELECT ...' [--param V ...] \
 - `first(colName)` throws if the column is missing (Cloudflare D1 semantics).
 - **`D1Database.exec()`:** Cloudflare’s legacy `exec()` returns `{ count, duration }` with no `meta.rows_read`, so it is **unmeasured** by D1. The breaker passes `exec` through unbound to measurement — prefer `prepare()` / `batch()` when you need row-read trips.
 - `verifyIndex` uses a `SAVEPOINT` and rolls back the index unless `{ keepIndex: true }`.
+- **Watch is reactive.** Analytics arrive minutes after the reads, and per-statement figures are Cloudflare's estimates from sampled statements (database totals are the billing dataset). It tells you *what* is reading; the breaker and verified indexes are what act before the invoice. Numbers it shows are labelled as reported by Cloudflare, never as measured locally, and `est_usd` stays parametric.
 - No Vitest/Miniflare binding suite yet; no npm/JSR release automation yet (see `AGENTS.md`).
 
 ## flaregate
