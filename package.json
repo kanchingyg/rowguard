@@ -64,6 +64,7 @@
   },
   "devDependencies": {
     "@types/bun": "^1.2.21",
+    "miniflare": "4",
     "typescript": "^5.9.2"
   }
 }

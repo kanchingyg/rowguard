@@ -223,7 +223,7 @@ export default {
 - `verifyIndex` uses a `SAVEPOINT` and rolls back the index unless `{ keepIndex: true }`.
 - **Watch is reactive.** Analytics arrive minutes after the reads, and per-statement figures are Cloudflare's estimates from sampled statements (database totals are the billing dataset). It tells you *what* is reading; the breaker and verified indexes are what act before the invoice. Numbers it shows are labelled as reported by Cloudflare, never as measured locally, and `est_usd` stays parametric.
 - **Breaker trips after the read.** See "When it trips" above: set `maxRowsPerQuery` below the cost you are willing to pay once, not the cost you want to prevent.
-- No Vitest/Miniflare binding suite yet; no npm/JSR release automation yet (see `AGENTS.md`).
+- Real-binding coverage: `test/miniflare.test.ts` runs the built `dist/breaker.min.js` inside workerd (Miniflare 4) against a real D1 database and a SQLite-backed Durable Object. It is local workerd, not production D1: `rows_read` comes from workerd's local implementation, not Cloudflare's billing pipeline. No npm/JSR release automation yet (see `AGENTS.md`).
 
 ## Cloudflare platform facts this relies on
 

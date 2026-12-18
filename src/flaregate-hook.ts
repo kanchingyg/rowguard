@@ -30,6 +30,7 @@ const RULES: FlaregateInfectedRule[] = [
       "test/breaker.test.ts",
       "test/breaker-size.test.ts",
       "test/engineer2.test.ts",
+      "test/miniflare.test.ts",
       "test/pass2.test.ts",
       "test/redteam.test.ts",
     ],

@@ -66,14 +66,13 @@ node --check dist/breaker.min.js
 - CLI `demo` / `xray` / `watch`.
 - `watch --xray-db`: flagged statements X-rayed on a local copy with a candidate index (unverified; params unknown).
 - `watch`: D1 GraphQL analytics (`d1QueriesAdaptiveGroups`, `d1AnalyticsAdaptiveGroups`) → thresholds → text / JSON / webhook, exit 2 on findings.
-- Tests, typecheck, build, size gate.
+- Tests, typecheck, build, size gate. `test/miniflare.test.ts` runs the built breaker in workerd against real D1 and DO SQLite bindings (Miniflare 4 dev dependency; the breaker itself stays zero-dependency).
 - Docs: `AGENTS.md`, `ETHOS.md`, `README.md`.
 - Dual license note for breaker (MIT OR Apache-2.0); package default MIT.
 - `package.json` dual exports + `jsr.json` ready for publish (artifacts in `dist/`).
 
 **Intentionally deferred (next agent pass)**
 
-- Vitest + Miniflare Node adapter integration tests against real `D1Database` / DO SQL bindings.
 - Dogfood fixtures captured from local D1 apps (real schemas, not only synthetic `orders`).
 - npm + JSR release workflow (tags, provenance, changelog automation). The unscoped npm name `rowguard` is taken by an unrelated package (supabase-community RLS DSL), so the npm release needs a scoped name; JSR already uses `@augusto/rowguard`.
 
