@@ -170,7 +170,7 @@ describe("RT#9 CLI xray safety + CI gates", () => {
     try {
       const seed = new Database(dbPath);
       seed.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER)");
-      for (let i = 0; i < 20; i++) seed.prepare("INSERT INTO t (n) VALUES (?)").run(i);
+      for (let i = 0; i < 20; i++) seed.run("INSERT INTO t (n) VALUES (?)", [i]);
       seed.close();
       const result =
         await $`bun run ${cli} xray --db ${dbPath} --sql ${"SELECT * FROM t WHERE n = 1"} --fail-on-scan`
@@ -188,7 +188,7 @@ describe("RT#9 CLI xray safety + CI gates", () => {
     try {
       const seed = new Database(dbPath);
       seed.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER)");
-      for (let i = 0; i < 50; i++) seed.prepare("INSERT INTO t (n) VALUES (?)").run(i);
+      for (let i = 0; i < 50; i++) seed.run("INSERT INTO t (n) VALUES (?)", [i]);
       seed.close();
       const result =
         await $`bun run ${cli} xray --db ${dbPath} --sql ${"SELECT * FROM t"} --max-rows 10`
