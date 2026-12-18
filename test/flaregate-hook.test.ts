@@ -1,5 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { flaregateHook } from "../src/flaregate-hook.ts";
+
+const ROOT = join(import.meta.dir, "..");
+
+/** Every src/ file a test reaches: direct imports, CLI paths, then transitively. */
+function reachedSources(file: string, seen = new Set<string>()): Set<string> {
+  const text = readFileSync(join(ROOT, file), "utf8");
+  for (const m of text.matchAll(/(?:from |import\()"\.\/([\w-]+\.ts)"|\.\.\/src\/([\w-]+\.ts)/g)) {
+    const source = `src/${m[1] ?? m[2]}`;
+    if (seen.has(source)) continue;
+    seen.add(source);
+    reachedSources(source, seen);
+  }
+  return seen;
+}
 
 describe("flaregateHook", () => {
   test("infects breaker tests when breaker.ts changes", () => {
@@ -28,5 +44,16 @@ describe("flaregateHook", () => {
     expect(flaregateHook.infectedFiles(["src/index.ts"])).toContain("test/index-synth.test.ts");
     expect(flaregateHook.infectedFiles(["tsconfig.build.json"])).toContain("scripts/build.ts");
     expect(flaregateHook.infectedFiles(["jsr.json"])).toContain("test/breaker-size.test.ts");
+  });
+
+  test("every test that reaches a source file is infected by it", () => {
+    const tests = readdirSync(join(ROOT, "test")).map((name) => `test/${name}`);
+    const missing: string[] = [];
+    for (const test of tests) {
+      for (const source of reachedSources(test)) {
+        if (!flaregateHook.infectedFiles([source]).includes(test)) missing.push(`${source} -> ${test}`);
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });

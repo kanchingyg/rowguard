@@ -7,8 +7,9 @@ var RULES = [
       "src/breaker.ts",
       "test/breaker.test.ts",
       "test/breaker-size.test.ts",
-      "test/redteam.test.ts",
-      "test/pass2.test.ts"
+      "test/engineer2.test.ts",
+      "test/pass2.test.ts",
+      "test/redteam.test.ts"
     ]
   },
   {
@@ -17,30 +18,49 @@ var RULES = [
       "src/xray.ts",
       "src/index-synth.ts",
       "src/pricing.ts",
-      "test/xray.test.ts",
+      "test/cli-demo.test.ts",
+      "test/engineer2.test.ts",
       "test/index-synth.test.ts",
+      "test/pass2.test.ts",
+      "test/pass3.test.ts",
+      "test/pass3b.test.ts",
       "test/pricing.test.ts",
       "test/redteam.test.ts",
-      "test/pass2.test.ts"
+      "test/xray.test.ts"
     ]
   },
   {
     match: /^src\/sqlite\.ts$/,
     infects: [
       "src/sqlite.ts",
-      "test/xray.test.ts",
-      "test/index-synth.test.ts",
       "test/cli-demo.test.ts",
-      "test/redteam.test.ts"
+      "test/engineer2.test.ts",
+      "test/index-synth.test.ts",
+      "test/pass2.test.ts",
+      "test/pass3.test.ts",
+      "test/pass3b.test.ts",
+      "test/redteam.test.ts",
+      "test/xray.test.ts"
     ]
   },
   {
     match: /^src\/cli\.ts$/,
-    infects: ["src/cli.ts", "test/cli-demo.test.ts", "test/redteam.test.ts", "test/pass2.test.ts"]
+    infects: [
+      "src/cli.ts",
+      "test/cli-demo.test.ts",
+      "test/pass2.test.ts",
+      "test/pass3.test.ts",
+      "test/redteam.test.ts"
+    ]
   },
   {
     match: /^src\/flaregate-hook\.ts$/,
-    infects: ["src/flaregate-hook.ts", "test/flaregate-hook.test.ts", "test/redteam.test.ts"]
+    infects: [
+      "src/flaregate-hook.ts",
+      "test/engineer2.test.ts",
+      "test/flaregate-hook.test.ts",
+      "test/redteam.test.ts"
+    ]
   },
   {
     match: /^src\/index\.ts$/,
@@ -48,13 +68,14 @@ var RULES = [
       "src/index.ts",
       "test/breaker.test.ts",
       "test/breaker-size.test.ts",
-      "test/xray.test.ts",
-      "test/index-synth.test.ts",
-      "test/pricing.test.ts",
       "test/cli-demo.test.ts",
-      "test/redteam.test.ts",
+      "test/engineer2.test.ts",
+      "test/flaregate-hook.test.ts",
+      "test/index-synth.test.ts",
       "test/pass2.test.ts",
-      "test/flaregate-hook.test.ts"
+      "test/pricing.test.ts",
+      "test/redteam.test.ts",
+      "test/xray.test.ts"
     ]
   },
   {
@@ -89,4 +110,4 @@ export {
   flaregateHook
 };
 
-//# debugId=FBD18B56843001CF64756E2164756E21
+//# debugId=796BBC387E13ECA064756E2164756E21
