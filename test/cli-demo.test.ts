@@ -50,4 +50,12 @@ describe("cli demo", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  test("unknown flags and stray arguments exit 1 instead of skipping a gate", async () => {
+    for (const args of [["--fail-on-scna"], ["--fail-on-scan=false"], ["--max-rows="], ["extra"]]) {
+      const result = await $`bun run ${cli} xray --db x.sqlite --sql ${"SELECT 1"} ${args}`.nothrow().quiet();
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.toString()).toMatch(/unknown flag|does not take a value|missing value|unexpected argument/);
+    }
+  });
 });

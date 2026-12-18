@@ -43,6 +43,17 @@ const VALUE_FLAGS = new Set([
   "max-rows",
 ]);
 
+const COMMAND_FLAGS: Record<string, readonly string[]> = {
+  demo: ["rows", "user-id", "status"],
+  xray: ["db", "sql", "param", "fail-on-scan", "max-rows"],
+};
+
+/** A mistyped gate flag must fail loudly, not pass CI. */
+function assertKnownFlag(cmd: string, key: string): void {
+  const known = COMMAND_FLAGS[cmd];
+  if (known && !known.includes(key)) throw new Error(`unknown flag for ${cmd}: --${key}`);
+}
+
 function parseArgs(argv: string[]): {
   cmd: string;
   flags: Record<string, string | boolean>;
@@ -58,11 +69,15 @@ function parseArgs(argv: string[]): {
       if (eq !== -1) {
         const key = a.slice(2, eq);
         const val = a.slice(eq + 1);
+        assertKnownFlag(cmd, key);
+        if (!VALUE_FLAGS.has(key)) throw new Error(`--${key} does not take a value`);
+        if (val === "" && key !== "param") throw new Error(`missing value for --${key}`);
         if (key === "param") params.push(val);
         else flags[key] = val;
         continue;
       }
       const key = a.slice(2);
+      assertKnownFlag(cmd, key);
       if (VALUE_FLAGS.has(key)) {
         const next = rest[i + 1];
         if (next === undefined) {
@@ -74,6 +89,8 @@ function parseArgs(argv: string[]): {
       } else {
         flags[key] = true;
       }
+    } else if (COMMAND_FLAGS[cmd]) {
+      throw new Error(`unexpected argument: ${a}`);
     }
   }
   return { cmd, flags, params };

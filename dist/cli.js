@@ -850,6 +850,15 @@ var VALUE_FLAGS = new Set([
   "status",
   "max-rows"
 ]);
+var COMMAND_FLAGS = {
+  demo: ["rows", "user-id", "status"],
+  xray: ["db", "sql", "param", "fail-on-scan", "max-rows"]
+};
+function assertKnownFlag(cmd, key) {
+  const known = COMMAND_FLAGS[cmd];
+  if (known && !known.includes(key))
+    throw new Error(`unknown flag for ${cmd}: --${key}`);
+}
 function parseArgs(argv) {
   const [cmd = "help", ...rest] = argv;
   const flags = {};
@@ -861,6 +870,11 @@ function parseArgs(argv) {
       if (eq !== -1) {
         const key = a.slice(2, eq);
         const val = a.slice(eq + 1);
+        assertKnownFlag(cmd, key);
+        if (!VALUE_FLAGS.has(key))
+          throw new Error(`--${key} does not take a value`);
+        if (val === "" && key !== "param")
+          throw new Error(`missing value for --${key}`);
         if (key === "param")
           params.push(val);
         else
@@ -868,6 +882,7 @@ function parseArgs(argv) {
         continue;
       }
       const key = a.slice(2);
+      assertKnownFlag(cmd, key);
       if (VALUE_FLAGS.has(key)) {
         const next = rest[i + 1];
         if (next === undefined) {
@@ -881,6 +896,8 @@ function parseArgs(argv) {
       } else {
         flags[key] = true;
       }
+    } else if (COMMAND_FLAGS[cmd]) {
+      throw new Error(`unexpected argument: ${a}`);
     }
   }
   return { cmd, flags, params };
@@ -1059,4 +1076,4 @@ async function main() {
 }
 await main();
 
-//# debugId=60C2F661C4B22C2664756E2164756E21
+//# debugId=41F6519EFF73404764756E2164756E21
