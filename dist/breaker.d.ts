@@ -2,6 +2,7 @@
  * rowguard/breaker — zero-dependency synchronous row-read circuit breaker.
  *
  * Scope: per-query / per-request / per-isolate. Not a Cloudflare account spend cap.
+ * Trips after a query is read; in throw mode a spent request budget refuses later queries.
  * Dual-licensed: MIT OR Apache-2.0 (see LICENSE + LICENSE-APACHE).
  *
  * resetRequest() is for single-flight / tests only — prefer createRowGuard() per request.

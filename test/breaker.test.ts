@@ -138,6 +138,37 @@ describe("createRowGuard D1", () => {
     await expect(db.prepare("b").all()).rejects.toBeInstanceOf(RowGuardTripError);
   });
 
+  test("spent request budget refuses the next query before it runs (throw mode)", async () => {
+    let calls = 0;
+    const inner = mockD1(100);
+    const counting: D1Like = {
+      prepare(sql: string) {
+        const st = inner.prepare(sql);
+        return { ...st, bind: () => st, all: async () => (calls++, st.all()) };
+      },
+      async batch(statements) {
+        calls++;
+        return inner.batch(statements);
+      },
+    };
+    const rg = createRowGuard({ maxRowsPerRequest: 150 });
+    const db = rg.wrapD1(counting);
+    await db.prepare("a").all();
+    await expect(db.prepare("b").all()).rejects.toBeInstanceOf(RowGuardTripError);
+    expect(calls).toBe(2);
+    await expect(db.prepare("c").all()).rejects.toBeInstanceOf(RowGuardTripError);
+    await expect(db.batch([db.prepare("d")])).rejects.toBeInstanceOf(RowGuardTripError);
+    expect(calls).toBe(2); // c and d never reached D1
+    expect(rg.getRequestRowsRead()).toBe(200);
+  });
+
+  test("warn mode keeps running queries after the request budget is spent", async () => {
+    const rg = createRowGuard({ maxRowsPerRequest: 150, mode: "warn" });
+    const db = rg.wrapD1(mockD1(100));
+    for (const q of ["a", "b", "c"]) await db.prepare(q).all();
+    expect(rg.getRequestRowsRead()).toBe(300);
+  });
+
   test("resetRequest clears accumulator", async () => {
     const rg = createRowGuard({ maxRowsPerRequest: 150 });
     const db = rg.wrapD1(mockD1(100));
@@ -375,6 +406,17 @@ describe("createRowGuard SqlStorage", () => {
     const sql = rg.wrapSqlStorage(mockSql(55, []));
     sql.exec("DELETE FROM big");
     expect(rg.getRequestRowsRead()).toBe(55);
+  });
+
+  test("spent request budget refuses the next exec before it runs", () => {
+    let calls = 0;
+    const inner = mockSql(100, []);
+    const rg = createRowGuard({ maxRowsPerRequest: 150 });
+    const sql = rg.wrapSqlStorage({ exec: (q: string) => (calls++, inner.exec(q)) });
+    sql.exec("a");
+    expect(() => sql.exec("b")).toThrow(RowGuardTripError);
+    expect(() => sql.exec("c")).toThrow(RowGuardTripError);
+    expect(calls).toBe(2);
   });
 
   test("unconsumed exec trips when over max", () => {

@@ -2,6 +2,7 @@
  * rowguard/breaker — zero-dependency synchronous row-read circuit breaker.
  *
  * Scope: per-query / per-request / per-isolate. Not a Cloudflare account spend cap.
+ * Trips after a query is read; in throw mode a spent request budget refuses later queries.
  * Dual-licensed: MIT OR Apache-2.0 (see LICENSE + LICENSE-APACHE).
  *
  * resetRequest() is for single-flight / tests only — prefer createRowGuard() per request.
@@ -157,6 +158,14 @@ export function createRowGuard(options: RowGuardOptions = {}): RowGuard {
     trip(info);
   }
 
+  // Throw mode: once the request budget is spent, refuse further queries before
+  // they run, so a caller that catches the trip cannot keep paying for reads.
+  function gate(sql?: string): void {
+    if (mode === "throw" && maxRequest !== undefined && requestRows > maxRequest) {
+      check("request", requestRows, maxRequest, sql);
+    }
+  }
+
   function observe(rowsRead: number, sql?: string): void {
     const n = Number.isFinite(rowsRead) ? Math.max(0, rowsRead) : 0;
     requestRows += n;
@@ -174,16 +183,19 @@ export function createRowGuard(options: RowGuardOptions = {}): RowGuard {
         return wrapStatement(stmt.bind(...values), sql);
       },
       async run() {
+        gate(sql);
         const result = await stmt.run();
         observe(result.meta?.rows_read ?? 0, sql);
         return result;
       },
       async all() {
+        gate(sql);
         const result = await stmt.all();
         observe(result.meta?.rows_read ?? 0, sql);
         return result;
       },
       async first(colName?: string) {
+        gate(sql);
         const result = await stmt.run();
         observe(result.meta?.rows_read ?? 0, sql);
         const row = result.results?.[0] as Record<string, unknown> | undefined;
@@ -197,6 +209,7 @@ export function createRowGuard(options: RowGuardOptions = {}): RowGuard {
         return row;
       },
       async raw(opts?: { columnNames?: boolean }) {
+        gate(sql);
         const result = await stmt.all();
         observe(result.meta?.rows_read ?? 0, sql);
         const rows = (result.results ?? []) as Record<string, unknown>[];
@@ -344,6 +357,7 @@ export function createRowGuard(options: RowGuardOptions = {}): RowGuard {
         return wrapStatement(db.prepare(query), query);
       },
       async batch(statements: D1PreparedStatementLike[]) {
+        gate(stmtSql(statements[0]));
         const results = await db.batch(statements.map(unwrapStmt));
         let pending: Omit<RowGuardTripInfo, "requestRowsRead"> | undefined;
         // Statement that pushed the request over its limit, for the trip's sql.
@@ -382,6 +396,7 @@ export function createRowGuard(options: RowGuardOptions = {}): RowGuard {
     wrapSqlStorage<T extends SqlStorageLike>(sql: T): T {
       return proxyHost(sql, {
         exec(query: string, ...bindings: unknown[]) {
+          gate(query);
           return wrapCursor(sql.exec(query, ...bindings), query);
         },
       }) as T;

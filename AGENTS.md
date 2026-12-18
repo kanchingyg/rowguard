@@ -51,7 +51,7 @@ node --check dist/breaker.min.js
 
 1. **`<2 KB` minified+gzipped** zero-dependency budget for `rowguard/breaker` (`src/breaker.ts` → `dist/breaker.min.js`). Enforced in `scripts/build.ts` and `test/breaker-size.test.ts`. Do not add imports, polyfills, or Workers type packages to the breaker entry.
 2. **Measured `rows_read` ≠ parametric `est_usd`.** X-ray measures live `COUNT(*)` for `SCAN` plans (and result cardinality for index `SEARCH`). Never invent or trust `sqlite_stat1` on tiny test DBs. Label USD as `est_usd` / parametric only (`$0.001` per 1M rows read, Workers Paid marginal rate).
-3. **Honest scope.** The runtime breaker is **per-query / per-request / per-isolate**. It is **not** a global Cloudflare account spend cap. Workers Paid spend limits do not cap D1 `rows_read`.
+3. **Honest scope.** The runtime breaker is **per-query / per-request / per-isolate**. It is **not** a global Cloudflare account spend cap. Cloudflare spending limits cover Workers and Durable Objects (incl. DO SQLite rows), not D1, and lag. Keep README's "Cloudflare platform facts" table cited and dated when you touch these claims.
 4. **No bloat.** Zero MCP servers, zero AI-agent wrapper packages, zero marketing badges in README.
 5. **Portable.** Intel macOS, Linux, Windows/WSL (LF via `.gitattributes`), Android Termux. Keep scripts CRLF-safe; no Bash-only one-liners in published bin without a Node/Bun shebang path.
 6. **flaregate hook.** Changes that affect tests must keep `src/flaregate-hook.ts` accurate (`infectedFiles` + `testCommands`).
@@ -82,4 +82,5 @@ node --check dist/breaker.min.js
 - Exhaustive `switch` on unions with `never` in `default`.
 - Imports at top of file only.
 - Do not publish this package as a web app.
+- The breaker trips after a query's rows are read; in throw mode a spent request budget refuses later queries before they run (`gate()` in `breaker.ts`). Keep both behaviours tested.
 - Work on `main` unless a human asks for a branch/PR.

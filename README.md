@@ -13,7 +13,7 @@ Library + CLI. Not a web app.
 
 ## What it is built to do
 
-Stop silent full-table scans from turning into surprise D1 / DO SQLite invoices. Workers Paid spend limits do not cap `rows_read`. This package gives you **proof before deploy** (CLI), **tripwires in the isolate** (breaker) and an **account-wide look at what is reading the most** (watch) — not a global account kill switch.
+Stop silent full-table scans from turning into surprise D1 / DO SQLite invoices. Cloudflare's spending limits (Nov 2026) cover Workers and Durable Objects (including DO SQLite rows read), but **not D1**, and they block every app on the account with a lag. This package gives you **proof before deploy** (CLI), **tripwires in the isolate** (breaker) and an **account-wide look at what is reading the most** (watch) — not a global account kill switch.
 
 ## Architecture
 
@@ -148,6 +148,8 @@ const rows = sql.exec("SELECT * FROM messages WHERE room_id = ?", roomId).toArra
 
 **Scope:** per-query / per-request / per-isolate. Not an account spend cap.
 
+**When it trips.** `rows_read` is only known after a query finishes, so the query that crosses a limit has already been read and billed; the trip stops what comes *after* it. In `throw` mode, once `maxRowsPerRequest` is spent every later query on that guard is refused **before** it runs (even if your code catches the error). `warn` mode never blocks.
+
 ## CLI
 
 ```bash
@@ -210,7 +212,25 @@ export default {
 - **`D1Database.exec()`:** Cloudflare’s legacy `exec()` returns `{ count, duration }` with no `meta.rows_read`, so it is **unmeasured** by D1. The breaker passes `exec` through unbound to measurement — prefer `prepare()` / `batch()` when you need row-read trips.
 - `verifyIndex` uses a `SAVEPOINT` and rolls back the index unless `{ keepIndex: true }`.
 - **Watch is reactive.** Analytics arrive minutes after the reads, and per-statement figures are Cloudflare's estimates from sampled statements (database totals are the billing dataset). It tells you *what* is reading; the breaker and verified indexes are what act before the invoice. Numbers it shows are labelled as reported by Cloudflare, never as measured locally, and `est_usd` stays parametric.
+- **Breaker trips after the read.** See "When it trips" above: set `maxRowsPerQuery` below the cost you are willing to pay once, not the cost you want to prevent.
 - No Vitest/Miniflare binding suite yet; no npm/JSR release automation yet (see `AGENTS.md`).
+
+## Cloudflare platform facts this relies on
+
+Checked against Cloudflare's docs on 2026-12-18. If Cloudflare changes them, these are the lines to re-check.
+
+| Fact | Effect on rowguard | Source |
+|------|-------------------|--------|
+| D1 bills rows read: Workers Paid includes 25 billion/month, then $0.001 per million; Free gets 5 million/day | `est_usd` rate; why scans matter | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
+| Since 2026-09-01, Free-plan D1 queries **fail** after the daily row-read limit until 00:00 UTC | A scan on Free is an outage, not a bill; watch the account before then | [changelog](https://developers.cloudflare.com/changelog/post/2026-09-01-d1-free-tier-limit-enforcement/) |
+| DO SQLite rows read/written are billed at the same rates; `cursor.rowsRead` is the billed value | Breaker reads `rowsRead` as you iterate | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [SQL API](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) |
+| Spending limits (2026-11) exist for Workers and Durable Objects only; not D1. They lag, block the whole product account-wide, and do not guarantee a maximum invoice | rowguard is per-query/per-request and does not replace them; D1 has no Cloudflare cap at all | [spend management](https://developers.cloudflare.com/billing/manage/spend-management/) |
+| Budget alerts are processed once a day for the prior day | Watch on an hourly cron reacts sooner | [changelog](https://developers.cloudflare.com/changelog/product/billing/) |
+| D1 `meta.rows_read` comes back on `run()`/`all()`/`batch()`; legacy `exec()` returns only `{ count, duration }` | `exec()` is unmeasured; breaker passes it through | [return object](https://developers.cloudflare.com/d1/worker-api/return-object/) |
+| D1 limits: 1,000 queries per invocation on Paid (50 Free; a `batch()` counts once), 30 s per query, 50 MB result (from 2026-11-04), 10 GB per database | A huge `SELECT *` can now fail outright; batches are cheap against the query limit | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
+| D1 analytics: per-statement data (`d1QueriesAdaptiveGroups`) is estimated from samples; database totals (`d1AnalyticsAdaptiveGroups`) match billing; token needs Account Analytics Read | Watch labels statement figures as Cloudflare estimates | [D1 metrics](https://developers.cloudflare.com/d1/observability/metrics-analytics/) |
+| `cf d1 insights queries` caps the window at 7 days (31 for databases) | `watch --since` over 7d may be refused by the API for statements; the GraphQL error is shown as-is | [D1 metrics](https://developers.cloudflare.com/d1/observability/metrics-analytics/) |
+| Since 2026-12-15 Workers tracing no longer emits spans (or `rows_read` attributes) for sync DO SQL calls | Use `onTrip` or a custom span to record DO reads | [changelog](https://developers.cloudflare.com/changelog/post/2026-12-15-sync-durable-object-storage-spans/) |
 
 ## flaregate
 

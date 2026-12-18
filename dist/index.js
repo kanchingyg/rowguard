@@ -64,6 +64,11 @@ function createRowGuard(options = {}) {
       info.sql = sql;
     trip(info);
   }
+  function gate(sql) {
+    if (mode === "throw" && maxRequest !== undefined && requestRows > maxRequest) {
+      check("request", requestRows, maxRequest, sql);
+    }
+  }
   function observe(rowsRead, sql) {
     const n = Number.isFinite(rowsRead) ? Math.max(0, rowsRead) : 0;
     requestRows += n;
@@ -81,16 +86,19 @@ function createRowGuard(options = {}) {
         return wrapStatement(stmt.bind(...values), sql);
       },
       async run() {
+        gate(sql);
         const result = await stmt.run();
         observe(result.meta?.rows_read ?? 0, sql);
         return result;
       },
       async all() {
+        gate(sql);
         const result = await stmt.all();
         observe(result.meta?.rows_read ?? 0, sql);
         return result;
       },
       async first(colName) {
+        gate(sql);
         const result = await stmt.run();
         observe(result.meta?.rows_read ?? 0, sql);
         const row = result.results?.[0];
@@ -105,6 +113,7 @@ function createRowGuard(options = {}) {
         return row;
       },
       async raw(opts) {
+        gate(sql);
         const result = await stmt.all();
         observe(result.meta?.rows_read ?? 0, sql);
         const rows = result.results ?? [];
@@ -247,6 +256,7 @@ function createRowGuard(options = {}) {
         return wrapStatement(db.prepare(query), query);
       },
       async batch(statements) {
+        gate(stmtSql(statements[0]));
         const results = await db.batch(statements.map(unwrapStmt));
         let pending;
         let over = -1;
@@ -284,6 +294,7 @@ function createRowGuard(options = {}) {
     wrapSqlStorage(sql) {
       return proxyHost(sql, {
         exec(query, ...bindings) {
+          gate(query);
           return wrapCursor(sql.exec(query, ...bindings), query);
         }
       });
@@ -1531,4 +1542,4 @@ export {
   xrayQuery
 };
 
-//# debugId=2D9AD6ECFCF3B8D164756E2164756E21
+//# debugId=CAF5E2AC5A6DFF6A64756E2164756E21

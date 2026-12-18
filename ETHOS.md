@@ -4,7 +4,7 @@ Lineage: Augusto’s `wsl-shadow`, `sql-hotroll`, and `flaregate` — sharp, dog
 
 ## Why this exists
 
-Cloudflare bills **D1** and **Durable Objects SQLite** by **rows scanned** (`rows_read` / `rowsRead`). Workers Paid **spend limits do not cap** D1 row reads. Reactive GraphQL cron kill-switches (often 5–60 minutes late) fire after the damage. Public shock bills tracked on [Billflare](https://billflare.dev) (as of **2026-12**): **52** documented D1 incidents totaling about **$63.8k**. Indexes and in-request breakers are the controls that act *before* the invoice.
+Cloudflare bills **D1** and **Durable Objects SQLite** by **rows scanned** (`rows_read` / `rowsRead`). Cloudflare's spending limits (Nov 2026) cover Workers and Durable Objects but **not D1**, and they lag and stop the whole account's product. Reactive GraphQL cron kill-switches (often 5–60 minutes late) fire after the damage. Public shock bills tracked on [Billflare](https://billflare.dev) (as of **2026-12**): **52** documented D1 incidents totaling about **$63.8k**. Indexes and in-request breakers are the controls that act *before* the invoice.
 
 ## Core principles
 
