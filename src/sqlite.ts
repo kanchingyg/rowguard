@@ -29,7 +29,9 @@ export async function openSqlite(
   const readonly = options.readonly === true;
   if (isBun()) {
     const { Database } = await import("bun:sqlite");
-    return new Database(filename, { readonly }) as unknown as SqliteDatabase;
+    // Bun >= 1.4 rejects `{ readonly: false }` alone (SQLITE_MISUSE): name a write mode.
+    const mode = readonly ? { readonly: true } : { readwrite: true, create: true };
+    return new Database(filename, mode) as unknown as SqliteDatabase;
   }
 
   const { DatabaseSync } = await import("node:sqlite");

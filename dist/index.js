@@ -1073,7 +1073,8 @@ async function openSqlite(filename = ":memory:", options = {}) {
   const readonly = options.readonly === true;
   if (isBun()) {
     const { Database } = await import("bun:sqlite");
-    return new Database(filename, { readonly });
+    const mode = readonly ? { readonly: true } : { readwrite: true, create: true };
+    return new Database(filename, mode);
   }
   const { DatabaseSync } = await import("node:sqlite");
   return new DatabaseSync(filename, { readOnly: readonly });
@@ -1197,4 +1198,4 @@ export {
   xrayQuery
 };
 
-//# debugId=33200FAFE40B419864756E2164756E21
+//# debugId=9231CBA1F925F70D64756E2164756E21
