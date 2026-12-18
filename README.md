@@ -8,8 +8,8 @@ Library + CLI. Not a web app.
 
 1. **X-ray** — parse `EXPLAIN QUERY PLAN`, flag `SCAN` vs `SEARCH`, unindexed `WHERE` / `ORDER BY`, and `SELECT *` without `LIMIT`. Report **measured** `rows_read` from the live local DB (table `COUNT(*)` on scans). Report **parametric** `est_usd` separately (`$0.001` / 1M rows read, Workers Paid marginal rate).
 2. **Index synth + verify** — propose `CREATE INDEX`, apply it, re-run the query, prove the measured `rows_read` drop.
-3. **Runtime breaker** (`rowguard/breaker`) — wrap D1 statements and DO `SqlStorage.exec`, enforce `maxRowsPerQuery` / `maxRowsPerRequest`, `throw` or `warn`, structured `onTrip` / `RowGuardTripError`.
-4. **Watch** (`rowguard watch`) — read rows read per statement and per database from Cloudflare's D1 analytics (GraphQL API), compare them with thresholds, print or post an alert, exit **2** when anything crosses. Works across every Worker and isolate on the account, which the breaker cannot see.
+3. **Runtime breaker** (`rowguard/breaker`) — wrap D1 statements and DO `SqlStorage.exec`, enforce `maxRowsPerQuery` / `maxRowsPerRequest`, `throw` or `warn`, structured `onTrip` / `RowGuardTripError`. Once a request budget is spent, later queries are refused before they run. Tested in workerd against real D1 and DO SQLite (Miniflare).
+4. **Watch** (`rowguard watch`) — read rows read per statement and per database from Cloudflare's D1 analytics (GraphQL API), compare them with thresholds, print or post an alert, exit **2** when anything crosses. Works across every Worker and isolate on the account, which the breaker cannot see. With `--xray-db` it X-rays each flagged statement on a local copy and proposes an index.
 
 ## What it is built to do
 
