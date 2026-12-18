@@ -7,7 +7,7 @@
   "author": "Augusto Cerrutti",
   "repository": {
     "type": "git",
-    "url": "git+https://origin.cursor.com/git/augusto-cerrutti/rowguard.git"
+    "url": "git+https://github.com/kanchingyg/rowguard.git"
   },
   "keywords": [
     "cloudflare",
