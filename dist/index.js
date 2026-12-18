@@ -1443,6 +1443,7 @@ var RULES = [
       "test/breaker.test.ts",
       "test/breaker-size.test.ts",
       "test/engineer2.test.ts",
+      "test/miniflare.test.ts",
       "test/pass2.test.ts",
       "test/redteam.test.ts"
     ]
@@ -1625,4 +1626,4 @@ export {
   xrayWatchFindings
 };
 
-//# debugId=1677B0B3E50CE18F64756E2164756E21
+//# debugId=049C4AEE6071DF5F64756E2164756E21
