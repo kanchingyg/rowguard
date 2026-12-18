@@ -36,6 +36,8 @@ export interface D1DatabaseStat {
 export interface D1Usage {
     since: string;
     until: string;
+    /** Start of the statement window: later than `since` when the window is over 7 days. */
+    queriesSince?: string;
     queries: D1QueryStat[];
     databases: D1DatabaseStat[];
 }
@@ -79,6 +81,14 @@ export interface WatchFinding {
     est_usd: number;
     message: string;
 }
+/**
+ * Cloudflare documents a 7-day maximum window for per-statement insights
+ * (`d1QueriesAdaptiveGroups`) and 31 days for per-database totals.
+ * shortcut: we clamp statements to the last 7 days rather than splitting into several calls.
+ */
+export declare const QUERIES_MAX_WINDOW_MS: number;
+/** Start of the statement window for a since/until pair. */
+export declare function queriesWindowStart(since: Date, until: Date): Date;
 /** GraphQL request bodies, exposed so callers can log or replay them. */
 export declare function buildD1UsageRequests(req: Pick<D1UsageRequest, "accountId" | "since" | "until" | "databaseId" | "limit">): {
     queries: {
@@ -97,12 +107,12 @@ export declare function fetchD1Usage(req: D1UsageRequest): Promise<D1Usage>;
 /** Pure: compare a usage snapshot with thresholds. Findings are sorted by rows read, largest first. */
 export declare function evaluateD1Usage(usage: Pick<D1Usage, "queries" | "databases">, t: WatchThresholds): WatchFinding[];
 /** Plain-text alert (Slack/Discord-friendly). */
-export declare function formatWatchAlert(usage: Pick<D1Usage, "since" | "until">, findings: WatchFinding[]): string;
+export declare function formatWatchAlert(usage: Pick<D1Usage, "since" | "until" | "queriesSince">, findings: WatchFinding[]): string;
 /**
  * POST `{ text, content, findings }` to a webhook. `text` suits Slack, `content` Discord;
  * other receivers get the structured findings. Only https URLs are accepted.
  */
-export declare function sendWatchAlert(webhookUrl: string, usage: Pick<D1Usage, "since" | "until">, findings: WatchFinding[], doFetch?: typeof fetch): Promise<void>;
+export declare function sendWatchAlert(webhookUrl: string, usage: Pick<D1Usage, "since" | "until" | "queriesSince">, findings: WatchFinding[], doFetch?: typeof fetch): Promise<void>;
 /** Parse a look-back like `6h` or `7d` into ms. Analytics are grouped by hour and kept 31 days. */
 export declare function parseWindow(raw: string): number;
 //# sourceMappingURL=watch.d.ts.map

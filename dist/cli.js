@@ -821,6 +821,10 @@ async function openSqlite(filename = ":memory:", options = {}) {
 
 // src/watch.ts
 var CLOUDFLARE_GRAPHQL_ENDPOINT = "https://api.cloudflare.com/client/v4/graphql";
+var QUERIES_MAX_WINDOW_MS = 7 * 86400000;
+function queriesWindowStart(since, until) {
+  return new Date(Math.max(since.getTime(), until.getTime() - QUERIES_MAX_WINDOW_MS));
+}
 var queriesGql = (limit) => `query RowguardD1Queries($accountTag: string, $filter: ZoneWorkersRequestsFilter_InputObject) {
   viewer {
     accounts(filter: { accountTag: $accountTag }) {
@@ -862,8 +866,9 @@ function buildD1UsageRequests(req) {
     throw new Error("since must be before until");
   }
   const filter = windowFilter(req);
+  const queriesFilter = windowFilter({ ...req, since: queriesWindowStart(req.since, req.until) });
   return {
-    queries: { query: queriesGql(limit), variables: { accountTag: req.accountId, filter } },
+    queries: { query: queriesGql(limit), variables: { accountTag: req.accountId, filter: queriesFilter } },
     databases: { query: DATABASES_GQL, variables: { accountTag: req.accountId, filter } }
   };
 }
@@ -952,9 +957,11 @@ async function fetchD1Usage(req) {
     postGraphql(doFetch, endpoint, req.apiToken, bodies.queries),
     postGraphql(doFetch, endpoint, req.apiToken, bodies.databases)
   ]);
+  const queriesSince = queriesWindowStart(req.since, req.until);
   return {
     since: req.since.toISOString(),
     until: req.until.toISOString(),
+    ...queriesSince.getTime() > req.since.getTime() ? { queriesSince: queriesSince.toISOString() } : {},
     queries: parseD1QueryStats(q),
     databases: parseD1DatabaseStats(d)
   };
@@ -1034,10 +1041,11 @@ function evaluateD1Usage(usage, t) {
   return out.sort((a, b) => b.rows_read - a.rows_read);
 }
 function formatWatchAlert(usage, findings) {
+  const clamp = usage.queriesSince ? ` Statements cover ${usage.queriesSince} \u2192 ${usage.until} (Cloudflare's 7-day limit).` : "";
   if (findings.length === 0)
-    return `rowguard watch: no D1 thresholds crossed (${usage.since} \u2192 ${usage.until}).`;
+    return `rowguard watch: no D1 thresholds crossed (${usage.since} \u2192 ${usage.until}).${clamp}`;
   const lines = [
-    `rowguard watch: ${findings.length} D1 threshold(s) crossed (${usage.since} \u2192 ${usage.until}).`,
+    `rowguard watch: ${findings.length} D1 threshold(s) crossed (${usage.since} \u2192 ${usage.until}).${clamp}`,
     "Row counts reported by Cloudflare analytics; est_usd is parametric ($0.001 / 1M rows read), not billing."
   ];
   for (const f of findings) {
@@ -1412,4 +1420,4 @@ async function main() {
 }
 await main();
 
-//# debugId=46F25C9C6A8BAF2564756E2164756E21
+//# debugId=5F1AA93C70478D4364756E2164756E21

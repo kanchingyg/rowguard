@@ -42,6 +42,8 @@ export interface D1DatabaseStat {
 export interface D1Usage {
   since: string;
   until: string;
+  /** Start of the statement window: later than `since` when the window is over 7 days. */
+  queriesSince?: string;
   queries: D1QueryStat[];
   databases: D1DatabaseStat[];
 }
@@ -94,6 +96,18 @@ export interface WatchFinding {
   message: string;
 }
 
+/**
+ * Cloudflare documents a 7-day maximum window for per-statement insights
+ * (`d1QueriesAdaptiveGroups`) and 31 days for per-database totals.
+ * shortcut: we clamp statements to the last 7 days rather than splitting into several calls.
+ */
+export const QUERIES_MAX_WINDOW_MS = 7 * 86_400_000;
+
+/** Start of the statement window for a since/until pair. */
+export function queriesWindowStart(since: Date, until: Date): Date {
+  return new Date(Math.max(since.getTime(), until.getTime() - QUERIES_MAX_WINDOW_MS));
+}
+
 // Variable types and filter shape follow `wrangler d1 insights`, which runs the same datasets.
 const queriesGql = (limit: number) => `query RowguardD1Queries($accountTag: string, $filter: ZoneWorkersRequestsFilter_InputObject) {
   viewer {
@@ -142,8 +156,9 @@ export function buildD1UsageRequests(
     throw new Error("since must be before until");
   }
   const filter = windowFilter(req);
+  const queriesFilter = windowFilter({ ...req, since: queriesWindowStart(req.since, req.until) });
   return {
-    queries: { query: queriesGql(limit), variables: { accountTag: req.accountId, filter } },
+    queries: { query: queriesGql(limit), variables: { accountTag: req.accountId, filter: queriesFilter } },
     databases: { query: DATABASES_GQL, variables: { accountTag: req.accountId, filter } },
   };
 }
@@ -242,9 +257,11 @@ export async function fetchD1Usage(req: D1UsageRequest): Promise<D1Usage> {
     postGraphql(doFetch, endpoint, req.apiToken, bodies.queries),
     postGraphql(doFetch, endpoint, req.apiToken, bodies.databases),
   ]);
+  const queriesSince = queriesWindowStart(req.since, req.until);
   return {
     since: req.since.toISOString(),
     until: req.until.toISOString(),
+    ...(queriesSince.getTime() > req.since.getTime() ? { queriesSince: queriesSince.toISOString() } : {}),
     queries: parseD1QueryStats(q),
     databases: parseD1DatabaseStats(d),
   };
@@ -334,10 +351,14 @@ export function evaluateD1Usage(usage: Pick<D1Usage, "queries" | "databases">, t
 }
 
 /** Plain-text alert (Slack/Discord-friendly). */
-export function formatWatchAlert(usage: Pick<D1Usage, "since" | "until">, findings: WatchFinding[]): string {
-  if (findings.length === 0) return `rowguard watch: no D1 thresholds crossed (${usage.since} → ${usage.until}).`;
+export function formatWatchAlert(
+  usage: Pick<D1Usage, "since" | "until" | "queriesSince">,
+  findings: WatchFinding[],
+): string {
+  const clamp = usage.queriesSince ? ` Statements cover ${usage.queriesSince} → ${usage.until} (Cloudflare's 7-day limit).` : "";
+  if (findings.length === 0) return `rowguard watch: no D1 thresholds crossed (${usage.since} → ${usage.until}).${clamp}`;
   const lines = [
-    `rowguard watch: ${findings.length} D1 threshold(s) crossed (${usage.since} → ${usage.until}).`,
+    `rowguard watch: ${findings.length} D1 threshold(s) crossed (${usage.since} → ${usage.until}).${clamp}`,
     "Row counts reported by Cloudflare analytics; est_usd is parametric ($0.001 / 1M rows read), not billing.",
   ];
   for (const f of findings) {
@@ -352,7 +373,7 @@ export function formatWatchAlert(usage: Pick<D1Usage, "since" | "until">, findin
  */
 export async function sendWatchAlert(
   webhookUrl: string,
-  usage: Pick<D1Usage, "since" | "until">,
+  usage: Pick<D1Usage, "since" | "until" | "queriesSince">,
   findings: WatchFinding[],
   doFetch: typeof fetch = fetch,
 ): Promise<void> {

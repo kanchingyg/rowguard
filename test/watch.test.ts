@@ -98,6 +98,23 @@ describe("watch: GraphQL requests", () => {
     });
   });
 
+  test("statements are clamped to Cloudflare's 7-day window; database totals keep the full window", async () => {
+    const until = new Date("2026-12-18T00:00:00Z");
+    const since = new Date("2026-12-04T00:00:00Z"); // 14 days
+    const { queries, databases } = buildD1UsageRequests({ accountId: "acc", since, until });
+    const qf = (queries.variables.filter as { AND: Array<Record<string, string>> }).AND[0]!;
+    const df = (databases.variables.filter as { AND: Array<Record<string, string>> }).AND[0]!;
+    expect(qf.datetimeHour_geq).toBe("2026-12-11T00:00:00.000Z");
+    expect(df.datetimeHour_geq).toBe(since.toISOString());
+    const fakeFetch = (async (_u: string | URL | Request, init?: RequestInit) =>
+      new Response(JSON.stringify(String(init?.body).includes("d1QueriesAdaptiveGroups") ? queriesBody() : databasesBody()))) as typeof fetch;
+    const usage = await fetchD1Usage({ accountId: "acc", apiToken: "tok", since, until, fetch: fakeFetch });
+    expect(usage.queriesSince).toBe("2026-12-11T00:00:00.000Z");
+    expect(formatWatchAlert(usage, [])).toContain("Statements cover 2026-12-11T00:00:00.000Z");
+    const short = await fetchD1Usage({ accountId: "acc", apiToken: "tok", since: SINCE, until: UNTIL, fetch: fakeFetch });
+    expect(short.queriesSince).toBeUndefined();
+  });
+
   test("reject a bad limit or an empty window", () => {
     expect(() => buildD1UsageRequests({ accountId: "a", since: SINCE, until: UNTIL, limit: 0 })).toThrow(/limit/);
     expect(() => buildD1UsageRequests({ accountId: "a", since: SINCE, until: UNTIL, limit: 1.5 })).toThrow(/limit/);
