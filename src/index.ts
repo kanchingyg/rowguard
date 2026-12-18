@@ -80,7 +80,11 @@ export {
   type WatchFinding,
   type WatchFindingKind,
   type WatchThresholds,
+  queriesWindowStart,
+  QUERIES_MAX_WINDOW_MS,
 } from "./watch.ts";
+
+export { formatWatchXray, placeholderCount, xrayWatchFindings, type WatchXray } from "./watch-xray.ts";
 
 export { openSqlite, type SqliteDatabase, type SqliteStatement } from "./sqlite.ts";
 

@@ -15,6 +15,7 @@ import {
   sendWatchAlert,
   type WatchThresholds,
 } from "./watch.ts";
+import { formatWatchXray, xrayWatchFindings } from "./watch-xray.ts";
 import { xrayQuery } from "./xray.ts";
 
 const DEMO_SQL =
@@ -29,7 +30,7 @@ Usage:
   rowguard watch [--account ID] [--database ID] [--since 24h] [--limit N]
                  [--max-rows-per-run N] [--max-read-ratio N]
                  [--max-rows-per-query N] [--max-rows-per-db N]
-                 [--webhook https://…] [--json]
+                 [--webhook https://…] [--json] [--xray-db PATH]
   rowguard help
 
 Commands:
@@ -43,6 +44,8 @@ Commands:
          CLOUDFLARE_API_TOKEN (Account Analytics Read) and --account or
          CLOUDFLARE_ACCOUNT_ID. Defaults: --max-rows-per-run 100000,
          --max-read-ratio 1000; the window totals are off unless set.
+         --xray-db PATH X-rays each flagged statement on a local copy
+         (placeholders bound to NULL) and proposes an unverified index.
 
 Notes:
   rows_read is measured on the live DB (COUNT(*) for SCANs). est_usd is a
@@ -70,6 +73,7 @@ const VALUE_FLAGS = new Set([
   "max-rows-per-query",
   "max-rows-per-db",
   "webhook",
+  "xray-db",
 ]);
 
 const COMMAND_FLAGS: Record<string, readonly string[]> = {
@@ -86,6 +90,7 @@ const COMMAND_FLAGS: Record<string, readonly string[]> = {
     "max-rows-per-db",
     "webhook",
     "json",
+    "xray-db",
   ],
 };
 
@@ -330,6 +335,8 @@ async function runWatch(
     throw new Error("rowguard watch needs CLOUDFLARE_API_TOKEN (Account Analytics Read)");
   }
   if (!accountId) throw new Error("rowguard watch needs --account ID or CLOUDFLARE_ACCOUNT_ID");
+  const xrayDb = typeof flags["xray-db"] === "string" ? flags["xray-db"] : undefined;
+  if (xrayDb !== undefined && !existsSync(xrayDb)) throw new Error(`rowguard watch: --xray-db not found: ${xrayDb}`);
   const windowMs = parseWindow(String(flags.since ?? "24h"));
   const until = new Date();
   const since = new Date(until.getTime() - windowMs);
@@ -349,10 +356,19 @@ async function runWatch(
     fetch: doFetch,
   });
   const findings = evaluateD1Usage(usage, thresholds);
+  let xray: ReturnType<typeof xrayWatchFindings> = [];
+  if (xrayDb !== undefined && findings.length > 0) {
+    const db = await openSqlite(xrayDb, { readonly: true });
+    try {
+      xray = xrayWatchFindings(db, findings);
+    } finally {
+      db.close();
+    }
+  }
   if (flags.json) {
-    console.log(JSON.stringify({ since: usage.since, until: usage.until, thresholds, findings, usage }, null, 2));
+    console.log(JSON.stringify({ since: usage.since, until: usage.until, thresholds, findings, xray, usage }, null, 2));
   } else {
-    console.log(formatWatchAlert(usage, findings));
+    console.log(formatWatchAlert(usage, findings) + formatWatchXray(xray));
   }
   if (findings.length > 0) {
     if (typeof flags.webhook === "string") await sendWatchAlert(flags.webhook, usage, findings, doFetch);

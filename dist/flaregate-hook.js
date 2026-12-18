@@ -28,7 +28,8 @@ var RULES = [
       "test/pricing.test.ts",
       "test/redteam.test.ts",
       "test/watch.test.ts",
-      "test/xray.test.ts"
+      "test/xray.test.ts",
+      "test/watch-xray.test.ts"
     ]
   },
   {
@@ -41,6 +42,21 @@ var RULES = [
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/redteam.test.ts",
+      "test/watch.test.ts",
+      "test/watch-xray.test.ts"
+    ]
+  },
+  {
+    match: /^src\/watch-xray\.ts$/,
+    infects: [
+      "src/watch-xray.ts",
+      "test/cli-demo.test.ts",
+      "test/engineer2.test.ts",
+      "test/lower-bound.test.ts",
+      "test/pass2.test.ts",
+      "test/pass3.test.ts",
+      "test/redteam.test.ts",
+      "test/watch-xray.test.ts",
       "test/watch.test.ts"
     ]
   },
@@ -57,7 +73,8 @@ var RULES = [
       "test/pass3b.test.ts",
       "test/redteam.test.ts",
       "test/watch.test.ts",
-      "test/xray.test.ts"
+      "test/xray.test.ts",
+      "test/watch-xray.test.ts"
     ]
   },
   {
@@ -69,7 +86,8 @@ var RULES = [
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/redteam.test.ts",
-      "test/watch.test.ts"
+      "test/watch.test.ts",
+      "test/watch-xray.test.ts"
     ]
   },
   {
@@ -129,4 +147,4 @@ export {
   flaregateHook
 };
 
-//# debugId=564DE7CB8ED5708D64756E2164756E21
+//# debugId=BFE858568F16A92664756E2164756E21

@@ -51,6 +51,7 @@ const RULES: FlaregateInfectedRule[] = [
       "test/redteam.test.ts",
       "test/watch.test.ts",
       "test/xray.test.ts",
+      "test/watch-xray.test.ts",
     ],
   },
   {
@@ -63,6 +64,21 @@ const RULES: FlaregateInfectedRule[] = [
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/redteam.test.ts",
+      "test/watch.test.ts",
+      "test/watch-xray.test.ts",
+    ],
+  },
+  {
+    match: /^src\/watch-xray\.ts$/,
+    infects: [
+      "src/watch-xray.ts",
+      "test/cli-demo.test.ts",
+      "test/engineer2.test.ts",
+      "test/lower-bound.test.ts",
+      "test/pass2.test.ts",
+      "test/pass3.test.ts",
+      "test/redteam.test.ts",
+      "test/watch-xray.test.ts",
       "test/watch.test.ts",
     ],
   },
@@ -80,6 +96,7 @@ const RULES: FlaregateInfectedRule[] = [
       "test/redteam.test.ts",
       "test/watch.test.ts",
       "test/xray.test.ts",
+      "test/watch-xray.test.ts",
     ],
   },
   {
@@ -92,6 +109,7 @@ const RULES: FlaregateInfectedRule[] = [
       "test/pass3.test.ts",
       "test/redteam.test.ts",
       "test/watch.test.ts",
+      "test/watch-xray.test.ts",
     ],
   },
   {

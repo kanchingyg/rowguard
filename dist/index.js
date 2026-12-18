@@ -1368,6 +1368,58 @@ function parseWindow(raw) {
     throw new Error(`window must be between 1h and 31d (got ${raw})`);
   return ms;
 }
+// src/watch-xray.ts
+function placeholderCount(sql) {
+  const stripped = stripSqlCommentsAndStrings(sql);
+  let bare = 0;
+  let numbered = 0;
+  for (const m of stripped.matchAll(/\?(\d+)?/g)) {
+    if (m[1] === undefined)
+      bare += 1;
+    else
+      numbered = Math.max(numbered, Number(m[1]));
+  }
+  return Math.max(bare, numbered);
+}
+function xrayWatchFindings(db, findings) {
+  const seen = new Set;
+  const out = [];
+  for (const f of findings) {
+    if (f.query === undefined || seen.has(f.query))
+      continue;
+    seen.add(f.query);
+    try {
+      assertSelectOnly(f.query);
+      const xray = xrayQuery(db, f.query, new Array(placeholderCount(f.query)).fill(null));
+      const index = synthesizeIndexes(f.query, undefined, db)[0];
+      out.push(index ? { query: f.query, xray, index } : { query: f.query, xray });
+    } catch (err) {
+      out.push({ query: f.query, skipped: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return out;
+}
+function formatWatchXray(items) {
+  if (items.length === 0)
+    return "";
+  const lines = ["", "xray on the local copy (placeholders bound to NULL; rows_read is this copy's, not production's):"];
+  for (const item of items) {
+    lines.push(`- ${item.query.replace(/\s+/g, " ").trim().slice(0, 120)}`);
+    if (item.skipped) {
+      lines.push(`    skipped: ${item.skipped}`);
+      continue;
+    }
+    for (const step of item.xray?.plan ?? [])
+      lines.push(`    plan: ${step.detail}`);
+    lines.push(`    measured rows_read (local): ${item.xray?.rows_read ?? 0}`);
+    if (item.index) {
+      lines.push(`    candidate (unverified): ${item.index.sql}`);
+      lines.push("    check: verifyIndex() on the copy with real params, or create it and re-run rowguard xray --param \u2026");
+    }
+  }
+  return lines.join(`
+`);
+}
 // src/sqlite.ts
 function isBun() {
   return typeof globalThis.Bun !== "undefined";
@@ -1411,7 +1463,8 @@ var RULES = [
       "test/pricing.test.ts",
       "test/redteam.test.ts",
       "test/watch.test.ts",
-      "test/xray.test.ts"
+      "test/xray.test.ts",
+      "test/watch-xray.test.ts"
     ]
   },
   {
@@ -1424,6 +1477,21 @@ var RULES = [
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/redteam.test.ts",
+      "test/watch.test.ts",
+      "test/watch-xray.test.ts"
+    ]
+  },
+  {
+    match: /^src\/watch-xray\.ts$/,
+    infects: [
+      "src/watch-xray.ts",
+      "test/cli-demo.test.ts",
+      "test/engineer2.test.ts",
+      "test/lower-bound.test.ts",
+      "test/pass2.test.ts",
+      "test/pass3.test.ts",
+      "test/redteam.test.ts",
+      "test/watch-xray.test.ts",
       "test/watch.test.ts"
     ]
   },
@@ -1440,7 +1508,8 @@ var RULES = [
       "test/pass3b.test.ts",
       "test/redteam.test.ts",
       "test/watch.test.ts",
-      "test/xray.test.ts"
+      "test/xray.test.ts",
+      "test/watch-xray.test.ts"
     ]
   },
   {
@@ -1452,7 +1521,8 @@ var RULES = [
       "test/pass2.test.ts",
       "test/pass3.test.ts",
       "test/redteam.test.ts",
-      "test/watch.test.ts"
+      "test/watch.test.ts",
+      "test/watch-xray.test.ts"
     ]
   },
   {
@@ -1509,6 +1579,7 @@ var flaregateHook = {
 var flaregate_hook_default = flaregateHook;
 export {
   CLOUDFLARE_GRAPHQL_ENDPOINT,
+  QUERIES_MAX_WINDOW_MS,
   RowGuardTripError,
   USD_PER_MILLION_ROWS_READ,
   WORKERS_PAID_INCLUDED_ROWS_READ_PER_MONTH,
@@ -1529,6 +1600,7 @@ export {
   fetchD1Usage,
   flaregateHook,
   formatWatchAlert,
+  formatWatchXray,
   hasLeadingWildcardLike,
   hasOrWhere,
   hasSelectStarNoLimit,
@@ -1539,7 +1611,9 @@ export {
   parseD1QueryStats,
   parseExplainQueryPlan,
   parseWindow,
+  placeholderCount,
   projectRowsAtScale,
+  queriesWindowStart,
   quoteIdent,
   sendWatchAlert,
   stripSqlCommentsAndStrings,
@@ -1547,7 +1621,8 @@ export {
   tableColumnNames,
   unwrapIdent,
   verifyIndex,
-  xrayQuery
+  xrayQuery,
+  xrayWatchFindings
 };
 
-//# debugId=5F41EADF3B0E83EE64756E2164756E21
+//# debugId=1677B0B3E50CE18F64756E2164756E21

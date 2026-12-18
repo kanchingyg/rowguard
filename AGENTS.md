@@ -11,6 +11,7 @@ src/index-synth.ts      CREATE INDEX candidate synth + empirical before/after ve
 src/pricing.ts          Parametric est_usd only (D1 paid marginal rate). Never “measured spend”.
 src/sqlite.ts           bun:sqlite / node:sqlite adapter for local X-ray + CLI.
 src/watch.ts            D1 GraphQL analytics fetch + thresholds + webhook alert. fetch only.
+src/watch-xray.ts       X-ray flagged watch statements on a local copy (NULL params) + candidate index.
 src/cli.ts              CLI entry: `rowguard demo`, `rowguard xray`, `rowguard watch`.
 src/flaregate-hook.ts   Plugin hook for flaregate infected-file test gate.
 src/index.ts            Library barrel (re-exports). Not the tiny breaker entry.
@@ -63,6 +64,7 @@ node --check dist/breaker.min.js
 - `rowguard/breaker` — D1 `prepare`/`bind`/`all`/`first`/`run`/`raw`/`batch` + DO `SqlStorage.exec` cursor wrap; `maxRowsPerQuery` / `maxRowsPerRequest`; `mode: throw|warn`; `onTrip`; `RowGuardTripError`.
 - Local X-ray + index synthesizer + empirical verifier.
 - CLI `demo` / `xray` / `watch`.
+- `watch --xray-db`: flagged statements X-rayed on a local copy with a candidate index (unverified; params unknown).
 - `watch`: D1 GraphQL analytics (`d1QueriesAdaptiveGroups`, `d1AnalyticsAdaptiveGroups`) → thresholds → text / JSON / webhook, exit 2 on findings.
 - Tests, typecheck, build, size gate.
 - Docs: `AGENTS.md`, `ETHOS.md`, `README.md`.
@@ -74,7 +76,6 @@ node --check dist/breaker.min.js
 - Vitest + Miniflare Node adapter integration tests against real `D1Database` / DO SQL bindings.
 - Dogfood fixtures captured from local D1 apps (real schemas, not only synthetic `orders`).
 - npm + JSR release workflow (tags, provenance, changelog automation). The unscoped npm name `rowguard` is taken by an unrelated package (supabase-community RLS DSL), so the npm release needs a scoped name; JSR already uses `@augusto/rowguard`.
-- Correlating `watch` findings back to `xray` (pull the statement, X-ray it against a local copy).
 
 ## Collaboration notes
 

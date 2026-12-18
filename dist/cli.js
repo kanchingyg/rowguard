@@ -1084,6 +1084,59 @@ function parseWindow(raw) {
   return ms;
 }
 
+// src/watch-xray.ts
+function placeholderCount(sql) {
+  const stripped = stripSqlCommentsAndStrings(sql);
+  let bare = 0;
+  let numbered = 0;
+  for (const m of stripped.matchAll(/\?(\d+)?/g)) {
+    if (m[1] === undefined)
+      bare += 1;
+    else
+      numbered = Math.max(numbered, Number(m[1]));
+  }
+  return Math.max(bare, numbered);
+}
+function xrayWatchFindings(db, findings) {
+  const seen = new Set;
+  const out = [];
+  for (const f of findings) {
+    if (f.query === undefined || seen.has(f.query))
+      continue;
+    seen.add(f.query);
+    try {
+      assertSelectOnly(f.query);
+      const xray = xrayQuery(db, f.query, new Array(placeholderCount(f.query)).fill(null));
+      const index = synthesizeIndexes(f.query, undefined, db)[0];
+      out.push(index ? { query: f.query, xray, index } : { query: f.query, xray });
+    } catch (err) {
+      out.push({ query: f.query, skipped: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return out;
+}
+function formatWatchXray(items) {
+  if (items.length === 0)
+    return "";
+  const lines = ["", "xray on the local copy (placeholders bound to NULL; rows_read is this copy's, not production's):"];
+  for (const item of items) {
+    lines.push(`- ${item.query.replace(/\s+/g, " ").trim().slice(0, 120)}`);
+    if (item.skipped) {
+      lines.push(`    skipped: ${item.skipped}`);
+      continue;
+    }
+    for (const step of item.xray?.plan ?? [])
+      lines.push(`    plan: ${step.detail}`);
+    lines.push(`    measured rows_read (local): ${item.xray?.rows_read ?? 0}`);
+    if (item.index) {
+      lines.push(`    candidate (unverified): ${item.index.sql}`);
+      lines.push("    check: verifyIndex() on the copy with real params, or create it and re-run rowguard xray --param \u2026");
+    }
+  }
+  return lines.join(`
+`);
+}
+
 // src/cli.ts
 var DEMO_SQL = "SELECT id, user_id, status, amount_cents FROM orders WHERE user_id = ? AND status = ? ORDER BY created_at DESC";
 function printHelp() {
@@ -1095,7 +1148,7 @@ Usage:
   rowguard watch [--account ID] [--database ID] [--since 24h] [--limit N]
                  [--max-rows-per-run N] [--max-read-ratio N]
                  [--max-rows-per-query N] [--max-rows-per-db N]
-                 [--webhook https://\u2026] [--json]
+                 [--webhook https://\u2026] [--json] [--xray-db PATH]
   rowguard help
 
 Commands:
@@ -1109,6 +1162,8 @@ Commands:
          CLOUDFLARE_API_TOKEN (Account Analytics Read) and --account or
          CLOUDFLARE_ACCOUNT_ID. Defaults: --max-rows-per-run 100000,
          --max-read-ratio 1000; the window totals are off unless set.
+         --xray-db PATH X-rays each flagged statement on a local copy
+         (placeholders bound to NULL) and proposes an unverified index.
 
 Notes:
   rows_read is measured on the live DB (COUNT(*) for SCANs). est_usd is a
@@ -1134,7 +1189,8 @@ var VALUE_FLAGS = new Set([
   "max-read-ratio",
   "max-rows-per-query",
   "max-rows-per-db",
-  "webhook"
+  "webhook",
+  "xray-db"
 ]);
 var COMMAND_FLAGS = {
   demo: ["rows", "user-id", "status"],
@@ -1149,7 +1205,8 @@ var COMMAND_FLAGS = {
     "max-rows-per-query",
     "max-rows-per-db",
     "webhook",
-    "json"
+    "json",
+    "xray-db"
   ]
 };
 function assertKnownFlag(cmd, key) {
@@ -1360,6 +1417,9 @@ async function runWatch(flags, env = process.env, doFetch = fetch) {
   }
   if (!accountId)
     throw new Error("rowguard watch needs --account ID or CLOUDFLARE_ACCOUNT_ID");
+  const xrayDb = typeof flags["xray-db"] === "string" ? flags["xray-db"] : undefined;
+  if (xrayDb !== undefined && !existsSync(xrayDb))
+    throw new Error(`rowguard watch: --xray-db not found: ${xrayDb}`);
   const windowMs = parseWindow(String(flags.since ?? "24h"));
   const until = new Date;
   const since = new Date(until.getTime() - windowMs);
@@ -1379,10 +1439,19 @@ async function runWatch(flags, env = process.env, doFetch = fetch) {
     fetch: doFetch
   });
   const findings = evaluateD1Usage(usage, thresholds);
+  let xray = [];
+  if (xrayDb !== undefined && findings.length > 0) {
+    const db = await openSqlite(xrayDb, { readonly: true });
+    try {
+      xray = xrayWatchFindings(db, findings);
+    } finally {
+      db.close();
+    }
+  }
   if (flags.json) {
-    console.log(JSON.stringify({ since: usage.since, until: usage.until, thresholds, findings, usage }, null, 2));
+    console.log(JSON.stringify({ since: usage.since, until: usage.until, thresholds, findings, xray, usage }, null, 2));
   } else {
-    console.log(formatWatchAlert(usage, findings));
+    console.log(formatWatchAlert(usage, findings) + formatWatchXray(xray));
   }
   if (findings.length > 0) {
     if (typeof flags.webhook === "string")
@@ -1420,4 +1489,4 @@ async function main() {
 }
 await main();
 
-//# debugId=5F1AA93C70478D4364756E2164756E21
+//# debugId=BD5737DABA9E0A2964756E2164756E21

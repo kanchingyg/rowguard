@@ -170,7 +170,7 @@ rowguard watch --since 24h \
   [--database ID] [--limit 50] \
   [--max-rows-per-run 100000] [--max-read-ratio 1000] \
   [--max-rows-per-query N] [--max-rows-per-db N] \
-  [--webhook https://hooks.slack.com/…] [--json]
+  [--webhook https://hooks.slack.com/…] [--json] [--xray-db ./copy.sqlite]
 ```
 
 | Threshold | Fires when | Default |
@@ -181,6 +181,16 @@ rowguard watch --since 24h \
 | `--max-rows-per-db` | one database's rows read in the window | off |
 
 Exit **2** when any threshold is crossed (so a cron or CI step fails), **1** on errors. With `--webhook` (https only) the alert is posted as `{ text, content, findings }`: `text` for Slack, `content` for Discord, `findings` for anything else. The token is read only from the environment so it stays out of shell history.
+
+**From alert to fix:** `--xray-db PATH` X-rays each flagged statement on a local SQLite copy of the database (for example `wrangler d1 export` loaded into SQLite) and prints its plan and a candidate `CREATE INDEX`. Cloudflare does not keep bound parameters, so placeholders are bound to NULL: the plan is real for that schema, `rows_read` is the copy's, and the index is unverified until you run `verifyIndex()` or `rowguard xray --param …` with real values.
+
+```
+- SELECT id, amount_cents FROM orders WHERE user_id = ? AND status = ? ORDER BY created_at DESC
+    plan: SCAN orders
+    plan: USE TEMP B-TREE FOR ORDER BY
+    measured rows_read (local): 5000
+    candidate (unverified): CREATE INDEX IF NOT EXISTS "idx_orders_user_id_status_created_at" ON "orders" ("user_id", "status", "created_at")
+```
 
 Statement figures come from `d1QueriesAdaptiveGroups`; database totals from `d1AnalyticsAdaptiveGroups` (the same datasets as `wrangler d1 insights` and the dashboard). Bound parameters are not captured by Cloudflare, so statements group by SQL text.
 
