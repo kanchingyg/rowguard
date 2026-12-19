@@ -71,6 +71,7 @@ export {
   formatWatchAlert,
   parseD1DatabaseStats,
   parseD1QueryStats,
+  parseWebhookUrl,
   parseWindow,
   sendWatchAlert,
   type D1DatabaseStat,
@@ -84,7 +85,7 @@ export {
   QUERIES_MAX_WINDOW_MS,
 } from "./watch.ts";
 
-export { formatWatchXray, placeholderCount, xrayWatchFindings, type WatchXray } from "./watch-xray.ts";
+export { formatWatchXray, placeholderCount, watchParams, xrayWatchFindings, type WatchXray } from "./watch-xray.ts";
 
 export { openSqlite, type SqliteDatabase, type SqliteStatement } from "./sqlite.ts";
 

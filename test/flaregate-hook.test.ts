@@ -64,3 +64,8 @@ describe("flaregateHook", () => {
     expect(missing).toEqual([]);
   });
 });
+
+test("testCommands build before the tests that load dist/", () => {
+  const cmds = flaregateHook.testCommands();
+  expect(cmds.indexOf("bun run build")).toBeLessThan(cmds.indexOf("bun run test"));
+});

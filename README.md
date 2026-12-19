@@ -197,7 +197,7 @@ Statement figures come from `d1QueriesAdaptiveGroups`; database totals from `d1A
 From a Worker on a cron trigger (the module uses only `fetch`):
 
 ```ts
-import { evaluateD1Usage, fetchD1Usage, sendWatchAlert } from "rowguard";
+import { evaluateD1Usage, fetchD1Usage, sendWatchAlert } from "rowguard/watch";
 
 export default {
   async scheduled(_event: ScheduledController, env: { CF_API_TOKEN: string; CF_ACCOUNT_ID: string; ALERT_WEBHOOK: string }) {

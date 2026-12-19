@@ -115,6 +115,24 @@ describe("watch: GraphQL requests", () => {
     expect(short.queriesSince).toBeUndefined();
   });
 
+  test("windows start at the top of the hour so the first bucket is kept", () => {
+    const { queries, databases } = buildD1UsageRequests({
+      accountId: "a",
+      since: new Date("2026-12-17T10:42:13Z"),
+      until: new Date("2026-12-17T16:10:00Z"),
+    });
+    for (const r of [queries, databases]) {
+      expect((r.variables.filter as { AND: Array<Record<string, string>> }).AND[0]!.datetimeHour_geq).toBe("2026-12-17T10:00:00.000Z");
+    }
+  });
+
+  test("cli validates --webhook before any request", async () => {
+    const env = { ...process.env, CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "a" };
+    const r = await $`bun run ${cli} watch --webhook http://example.com/x`.env(env).nothrow().quiet();
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr.toString()).toContain("webhook URL must use https");
+  });
+
   test("reject a bad limit or an empty window", () => {
     expect(() => buildD1UsageRequests({ accountId: "a", since: SINCE, until: UNTIL, limit: 0 })).toThrow(/limit/);
     expect(() => buildD1UsageRequests({ accountId: "a", since: SINCE, until: UNTIL, limit: 1.5 })).toThrow(/limit/);
@@ -254,4 +272,9 @@ describe("cli watch", () => {
     expect(window.exitCode).toBe(1);
     expect(window.stderr.toString()).toContain("window must look like");
   });
+});
+
+test("dist/watch.js is Workers-safe: no bun:/node: imports", async () => {
+  const src = await Bun.file(`${import.meta.dir}/../dist/watch.js`).text();
+  expect(src).not.toMatch(/from\s+["'](?:bun|node):/);
 });

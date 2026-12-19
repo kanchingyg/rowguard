@@ -139,7 +139,7 @@ var flaregateHook = {
     return [...out].sort();
   },
   testCommands() {
-    return ["bun run typecheck", "bun run test", "bun run build"];
+    return ["bun run typecheck", "bun run build", "bun run test"];
   }
 };
 var flaregate_hook_default = flaregateHook;
@@ -148,4 +148,4 @@ export {
   flaregateHook
 };
 
-//# debugId=AD8968ABF1201F1864756E2164756E21
+//# debugId=8ECFCB49BD6D7C5A64756E2164756E21

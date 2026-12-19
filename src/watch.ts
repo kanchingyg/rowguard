@@ -132,11 +132,16 @@ const DATABASES_GQL = `query RowguardD1Databases($accountTag: string, $filter: Z
   }
 }`;
 
+/** Analytics are bucketed by hour: floor the start so the first, partial bucket is not dropped. */
+function floorHour(d: Date): Date {
+  return new Date(Math.floor(d.getTime() / 3_600_000) * 3_600_000);
+}
+
 function windowFilter(req: Pick<D1UsageRequest, "since" | "until" | "databaseId">): Record<string, unknown> {
   return {
     AND: [
       {
-        datetimeHour_geq: req.since.toISOString(),
+        datetimeHour_geq: floorHour(req.since).toISOString(),
         datetimeHour_leq: req.until.toISOString(),
         ...(req.databaseId ? { databaseId: req.databaseId } : {}),
       },
@@ -371,12 +376,7 @@ export function formatWatchAlert(
  * POST `{ text, content, findings }` to a webhook. `text` suits Slack, `content` Discord;
  * other receivers get the structured findings. Only https URLs are accepted.
  */
-export async function sendWatchAlert(
-  webhookUrl: string,
-  usage: Pick<D1Usage, "since" | "until" | "queriesSince">,
-  findings: WatchFinding[],
-  doFetch: typeof fetch = fetch,
-): Promise<void> {
+export function parseWebhookUrl(webhookUrl: string): URL {
   let url: URL;
   try {
     url = new URL(webhookUrl);
@@ -384,6 +384,16 @@ export async function sendWatchAlert(
     throw new Error("webhook URL is not a valid URL");
   }
   if (url.protocol !== "https:") throw new Error("webhook URL must use https");
+  return url;
+}
+
+export async function sendWatchAlert(
+  webhookUrl: string,
+  usage: Pick<D1Usage, "since" | "until" | "queriesSince">,
+  findings: WatchFinding[],
+  doFetch: typeof fetch = fetch,
+): Promise<void> {
+  const url = parseWebhookUrl(webhookUrl);
   const text = formatWatchAlert(usage, findings);
   const res = await doFetch(url, {
     method: "POST",

@@ -162,6 +162,29 @@ describe("createRowGuard D1", () => {
     expect(rg.getRequestRowsRead()).toBe(200);
   });
 
+  test("refusals do not re-fire onTrip, and D1 exec() is gated but not counted", async () => {
+    let execs = 0;
+    const trips: string[] = [];
+    const inner: D1Like = {
+      ...mockD1(100),
+      async exec() {
+        execs++;
+        return { count: 1 };
+      },
+    };
+    const rg = createRowGuard({ maxRowsPerRequest: 150, onTrip: (i) => trips.push(i.scope) });
+    const db = rg.wrapD1(inner);
+    await db.exec!("PRAGMA user_version");
+    await db.prepare("a").all();
+    await expect(db.prepare("b").all()).rejects.toBeInstanceOf(RowGuardTripError);
+    expect(trips).toEqual(["request"]);
+    await expect(db.prepare("c").all()).rejects.toBeInstanceOf(RowGuardTripError);
+    await expect(db.exec!("DELETE FROM t")).rejects.toBeInstanceOf(RowGuardTripError);
+    expect(trips).toEqual(["request"]);
+    expect(execs).toBe(1);
+    expect(rg.getRequestRowsRead()).toBe(200);
+  });
+
   test("warn mode keeps running queries after the request budget is spent", async () => {
     const rg = createRowGuard({ maxRowsPerRequest: 150, mode: "warn" });
     const db = rg.wrapD1(mockD1(100));

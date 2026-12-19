@@ -112,6 +112,7 @@ export declare function formatWatchAlert(usage: Pick<D1Usage, "since" | "until" 
  * POST `{ text, content, findings }` to a webhook. `text` suits Slack, `content` Discord;
  * other receivers get the structured findings. Only https URLs are accepted.
  */
+export declare function parseWebhookUrl(webhookUrl: string): URL;
 export declare function sendWatchAlert(webhookUrl: string, usage: Pick<D1Usage, "since" | "until" | "queriesSince">, findings: WatchFinding[], doFetch?: typeof fetch): Promise<void>;
 /** Parse a look-back like `6h` or `7d` into ms. Analytics are grouped by hour and kept 31 days. */
 export declare function parseWindow(raw: string): number;

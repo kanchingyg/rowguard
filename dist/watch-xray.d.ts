@@ -21,6 +21,12 @@ export interface WatchXray {
 }
 /** Parameters a statement expects: bare `?` count, or the highest `?N`. */
 export declare function placeholderCount(sql: string): number;
+/**
+ * Bindings for `sql`: NULL, except LIMIT/OFFSET placeholders, which SQLite
+ * rejects as NULL ("datatype mismatch"). LIMIT -1 is unbounded; a negative
+ * OFFSET counts as 0.
+ */
+export declare function watchParams(sql: string): (number | null)[];
 /** X-ray the distinct statements behind `findings`, in finding order. */
 export declare function xrayWatchFindings(db: SqliteDatabase, findings: readonly WatchFinding[]): WatchXray[];
 export declare function formatWatchXray(items: readonly WatchXray[]): string;

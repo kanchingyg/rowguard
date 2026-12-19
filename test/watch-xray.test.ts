@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { $ } from "bun";
 import { openSqlite } from "../src/sqlite.ts";
 import type { WatchFinding } from "../src/watch.ts";
-import { formatWatchXray, placeholderCount, xrayWatchFindings } from "../src/watch-xray.ts";
+import { formatWatchXray, placeholderCount, watchParams, xrayWatchFindings } from "../src/watch-xray.ts";
 
 const finding = (query: string): WatchFinding => ({
   kind: "rows_per_run",
@@ -45,6 +45,23 @@ describe("watch → xray", () => {
       expect(text).toContain("placeholders bound to NULL");
       expect(text).toContain("candidate (unverified)");
       expect(formatWatchXray([])).toBe("");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("LIMIT/OFFSET placeholders get numeric bindings and the statement is X-rayed", async () => {
+    expect(watchParams("SELECT * FROM t WHERE a = ? LIMIT ? OFFSET ?")).toEqual([null, -1, -1]);
+    expect(watchParams("SELECT * FROM t WHERE a = ?1 LIMIT ?2")).toEqual([null, -1]);
+    expect(watchParams("SELECT * FROM t LIMIT ?, ?")).toEqual([-1, -1]);
+    expect(watchParams("SELECT '?' FROM t")).toEqual([]);
+    const db = await openSqlite(":memory:");
+    try {
+      db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER)");
+      for (let i = 0; i < 50; i++) db.prepare("INSERT INTO t (a) VALUES (?)").run(i);
+      const [item] = xrayWatchFindings(db, [finding("SELECT id FROM t WHERE a = ? LIMIT ? OFFSET ?")]);
+      expect(item!.skipped).toBeUndefined();
+      expect(item!.xray!.rows_read).toBe(50);
     } finally {
       db.close();
     }

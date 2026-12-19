@@ -11,6 +11,7 @@ import {
   evaluateD1Usage,
   fetchD1Usage,
   formatWatchAlert,
+  parseWebhookUrl,
   parseWindow,
   sendWatchAlert,
   type WatchThresholds,
@@ -337,6 +338,10 @@ async function runWatch(
   if (!accountId) throw new Error("rowguard watch needs --account ID or CLOUDFLARE_ACCOUNT_ID");
   const xrayDb = typeof flags["xray-db"] === "string" ? flags["xray-db"] : undefined;
   if (xrayDb !== undefined && !existsSync(xrayDb)) throw new Error(`rowguard watch: --xray-db not found: ${xrayDb}`);
+  if (flags.webhook !== undefined) {
+    if (typeof flags.webhook !== "string") throw new Error("--webhook needs an https URL");
+    parseWebhookUrl(flags.webhook);
+  }
   const windowMs = parseWindow(String(flags.since ?? "24h"));
   const until = new Date();
   const since = new Date(until.getTime() - windowMs);

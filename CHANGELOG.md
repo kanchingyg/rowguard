@@ -10,6 +10,12 @@
 - GitHub Actions CI: typecheck, tests, build, `dist/` drift check, Node 22 smoke.
 
 ### Fixed
+- Breaker: the refusal gate also covers D1 `exec()` (gated, not counted) and no longer re-fires `onTrip` on every refused query.
+- `watch --xray-db`: LIMIT/OFFSET placeholders are bound to numbers, so those statements no longer fail with "datatype mismatch".
+- `watch` windows start at the top of the hour, so the first analytics bucket is no longer dropped.
+- `watch --webhook` is validated (https) before any request, not only once findings exist.
+- New `rowguard/watch` entry (Workers-safe, no `bun:`/`node:` imports); the README cron example imports it instead of the barrel.
+- flaregate `testCommands` and CI build before testing, so the Miniflare test loads a fresh `dist/`.
 - Batch request-scope trips name the statement that crossed the limit, not the first one.
 - `rows_read` is marked as a lower bound when index probes are not fully counted (residual filters, joins, sorted `LIMIT`, `DISTINCT`, aggregates).
 - Unknown CLI flags fail instead of being ignored (a mistyped gate flag no longer passes CI).

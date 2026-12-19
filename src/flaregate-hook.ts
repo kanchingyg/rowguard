@@ -162,7 +162,7 @@ export const flaregateHook: FlaregateHook = {
     return [...out].sort();
   },
   testCommands(): string[] {
-    return ["bun run typecheck", "bun run test", "bun run build"];
+    return ["bun run typecheck", "bun run build", "bun run test"];
   },
 };
 

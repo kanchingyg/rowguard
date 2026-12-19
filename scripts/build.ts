@@ -39,6 +39,20 @@ if (!libBuild.success) {
   process.exit(1);
 }
 
+console.log("bun build (Workers-safe watch)…");
+const watchBuild = await Bun.build({
+  entrypoints: [join(ROOT, "src/watch.ts")],
+  outdir: DIST,
+  target: "browser",
+  format: "esm",
+  naming: "watch.js",
+});
+
+if (!watchBuild.success) {
+  console.error(watchBuild.logs);
+  process.exit(1);
+}
+
 console.log("bun build (breaker minify)…");
 const breakerBuild = await Bun.build({
   entrypoints: [join(ROOT, "src/breaker.ts")],

@@ -66,7 +66,15 @@ function createRowGuard(options = {}) {
   }
   function gate(sql) {
     if (mode === "throw" && maxRequest !== undefined && requestRows > maxRequest) {
-      check("request", requestRows, maxRequest, sql);
+      const info = {
+        scope: "request",
+        rowsRead: requestRows,
+        limit: maxRequest,
+        requestRowsRead: requestRows
+      };
+      if (sql !== undefined)
+        info.sql = sql;
+      throw new RowGuardTripError(info);
     }
   }
   function observe(rowsRead, sql) {
@@ -286,6 +294,12 @@ function createRowGuard(options = {}) {
     };
     if (typeof db.withSession === "function") {
       overrides.withSession = (...args) => wrapD1Inner(db.withSession(...args));
+    }
+    if (typeof db.exec === "function") {
+      overrides.exec = async (query) => {
+        gate(query);
+        return db.exec(query);
+      };
     }
     return proxyHost(db, overrides);
   }
@@ -1131,11 +1145,14 @@ var DATABASES_GQL = `query RowguardD1Databases($accountTag: string, $filter: Zon
     }
   }
 }`;
+function floorHour(d) {
+  return new Date(Math.floor(d.getTime() / 3600000) * 3600000);
+}
 function windowFilter(req) {
   return {
     AND: [
       {
-        datetimeHour_geq: req.since.toISOString(),
+        datetimeHour_geq: floorHour(req.since).toISOString(),
         datetimeHour_leq: req.until.toISOString(),
         ...req.databaseId ? { databaseId: req.databaseId } : {}
       }
@@ -1339,7 +1356,7 @@ function formatWatchAlert(usage, findings) {
   return lines.join(`
 `);
 }
-async function sendWatchAlert(webhookUrl, usage, findings, doFetch = fetch) {
+function parseWebhookUrl(webhookUrl) {
   let url;
   try {
     url = new URL(webhookUrl);
@@ -1348,6 +1365,10 @@ async function sendWatchAlert(webhookUrl, usage, findings, doFetch = fetch) {
   }
   if (url.protocol !== "https:")
     throw new Error("webhook URL must use https");
+  return url;
+}
+async function sendWatchAlert(webhookUrl, usage, findings, doFetch = fetch) {
+  const url = parseWebhookUrl(webhookUrl);
   const text = formatWatchAlert(usage, findings);
   const res = await doFetch(url, {
     method: "POST",
@@ -1381,6 +1402,18 @@ function placeholderCount(sql) {
   }
   return Math.max(bare, numbered);
 }
+function watchParams(sql) {
+  const stripped = stripSqlCommentsAndStrings(sql);
+  const params = new Array(placeholderCount(sql)).fill(null);
+  let bare = 0;
+  for (const m of stripped.matchAll(/\?(\d+)?/g)) {
+    const i = m[1] === undefined ? bare++ : Number(m[1]) - 1;
+    const before = stripped.slice(0, m.index);
+    if (/\b(?:LIMIT|OFFSET)\s*$/i.test(before) || /\bLIMIT\s+[^,]+,\s*$/i.test(before))
+      params[i] = -1;
+  }
+  return params;
+}
 function xrayWatchFindings(db, findings) {
   const seen = new Set;
   const out = [];
@@ -1390,7 +1423,7 @@ function xrayWatchFindings(db, findings) {
     seen.add(f.query);
     try {
       assertSelectOnly(f.query);
-      const xray = xrayQuery(db, f.query, new Array(placeholderCount(f.query)).fill(null));
+      const xray = xrayQuery(db, f.query, watchParams(f.query));
       const index = synthesizeIndexes(f.query, undefined, db)[0];
       out.push(index ? { query: f.query, xray, index } : { query: f.query, xray });
     } catch (err) {
@@ -1402,7 +1435,7 @@ function xrayWatchFindings(db, findings) {
 function formatWatchXray(items) {
   if (items.length === 0)
     return "";
-  const lines = ["", "xray on the local copy (placeholders bound to NULL; rows_read is this copy's, not production's):"];
+  const lines = ["", "xray on the local copy (placeholders bound to NULL, LIMIT/OFFSET to -1; rows_read is this copy's, not production's):"];
   for (const item of items) {
     lines.push(`- ${item.query.replace(/\s+/g, " ").trim().slice(0, 120)}`);
     if (item.skipped) {
@@ -1574,7 +1607,7 @@ var flaregateHook = {
     return [...out].sort();
   },
   testCommands() {
-    return ["bun run typecheck", "bun run test", "bun run build"];
+    return ["bun run typecheck", "bun run build", "bun run test"];
   }
 };
 var flaregate_hook_default = flaregateHook;
@@ -1611,6 +1644,7 @@ export {
   parseD1DatabaseStats,
   parseD1QueryStats,
   parseExplainQueryPlan,
+  parseWebhookUrl,
   parseWindow,
   placeholderCount,
   projectRowsAtScale,
@@ -1622,8 +1656,9 @@ export {
   tableColumnNames,
   unwrapIdent,
   verifyIndex,
+  watchParams,
   xrayQuery,
   xrayWatchFindings
 };
 
-//# debugId=049C4AEE6071DF5F64756E2164756E21
+//# debugId=4E0EDBFE2CF1B9E164756E2164756E21

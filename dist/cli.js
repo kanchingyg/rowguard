@@ -846,11 +846,14 @@ var DATABASES_GQL = `query RowguardD1Databases($accountTag: string, $filter: Zon
     }
   }
 }`;
+function floorHour(d) {
+  return new Date(Math.floor(d.getTime() / 3600000) * 3600000);
+}
 function windowFilter(req) {
   return {
     AND: [
       {
-        datetimeHour_geq: req.since.toISOString(),
+        datetimeHour_geq: floorHour(req.since).toISOString(),
         datetimeHour_leq: req.until.toISOString(),
         ...req.databaseId ? { databaseId: req.databaseId } : {}
       }
@@ -1054,7 +1057,7 @@ function formatWatchAlert(usage, findings) {
   return lines.join(`
 `);
 }
-async function sendWatchAlert(webhookUrl, usage, findings, doFetch = fetch) {
+function parseWebhookUrl(webhookUrl) {
   let url;
   try {
     url = new URL(webhookUrl);
@@ -1063,6 +1066,10 @@ async function sendWatchAlert(webhookUrl, usage, findings, doFetch = fetch) {
   }
   if (url.protocol !== "https:")
     throw new Error("webhook URL must use https");
+  return url;
+}
+async function sendWatchAlert(webhookUrl, usage, findings, doFetch = fetch) {
+  const url = parseWebhookUrl(webhookUrl);
   const text = formatWatchAlert(usage, findings);
   const res = await doFetch(url, {
     method: "POST",
@@ -1097,6 +1104,18 @@ function placeholderCount(sql) {
   }
   return Math.max(bare, numbered);
 }
+function watchParams(sql) {
+  const stripped = stripSqlCommentsAndStrings(sql);
+  const params = new Array(placeholderCount(sql)).fill(null);
+  let bare = 0;
+  for (const m of stripped.matchAll(/\?(\d+)?/g)) {
+    const i = m[1] === undefined ? bare++ : Number(m[1]) - 1;
+    const before = stripped.slice(0, m.index);
+    if (/\b(?:LIMIT|OFFSET)\s*$/i.test(before) || /\bLIMIT\s+[^,]+,\s*$/i.test(before))
+      params[i] = -1;
+  }
+  return params;
+}
 function xrayWatchFindings(db, findings) {
   const seen = new Set;
   const out = [];
@@ -1106,7 +1125,7 @@ function xrayWatchFindings(db, findings) {
     seen.add(f.query);
     try {
       assertSelectOnly(f.query);
-      const xray = xrayQuery(db, f.query, new Array(placeholderCount(f.query)).fill(null));
+      const xray = xrayQuery(db, f.query, watchParams(f.query));
       const index = synthesizeIndexes(f.query, undefined, db)[0];
       out.push(index ? { query: f.query, xray, index } : { query: f.query, xray });
     } catch (err) {
@@ -1118,7 +1137,7 @@ function xrayWatchFindings(db, findings) {
 function formatWatchXray(items) {
   if (items.length === 0)
     return "";
-  const lines = ["", "xray on the local copy (placeholders bound to NULL; rows_read is this copy's, not production's):"];
+  const lines = ["", "xray on the local copy (placeholders bound to NULL, LIMIT/OFFSET to -1; rows_read is this copy's, not production's):"];
   for (const item of items) {
     lines.push(`- ${item.query.replace(/\s+/g, " ").trim().slice(0, 120)}`);
     if (item.skipped) {
@@ -1420,6 +1439,11 @@ async function runWatch(flags, env = process.env, doFetch = fetch) {
   const xrayDb = typeof flags["xray-db"] === "string" ? flags["xray-db"] : undefined;
   if (xrayDb !== undefined && !existsSync(xrayDb))
     throw new Error(`rowguard watch: --xray-db not found: ${xrayDb}`);
+  if (flags.webhook !== undefined) {
+    if (typeof flags.webhook !== "string")
+      throw new Error("--webhook needs an https URL");
+    parseWebhookUrl(flags.webhook);
+  }
   const windowMs = parseWindow(String(flags.since ?? "24h"));
   const until = new Date;
   const since = new Date(until.getTime() - windowMs);
@@ -1489,4 +1513,4 @@ async function main() {
 }
 await main();
 
-//# debugId=BD5737DABA9E0A2964756E2164756E21
+//# debugId=44469B954726F42464756E2164756E21

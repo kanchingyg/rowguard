@@ -34,6 +34,23 @@ export function placeholderCount(sql: string): number {
   return Math.max(bare, numbered);
 }
 
+/**
+ * Bindings for `sql`: NULL, except LIMIT/OFFSET placeholders, which SQLite
+ * rejects as NULL ("datatype mismatch"). LIMIT -1 is unbounded; a negative
+ * OFFSET counts as 0.
+ */
+export function watchParams(sql: string): (number | null)[] {
+  const stripped = stripSqlCommentsAndStrings(sql);
+  const params = new Array<number | null>(placeholderCount(sql)).fill(null);
+  let bare = 0;
+  for (const m of stripped.matchAll(/\?(\d+)?/g)) {
+    const i = m[1] === undefined ? bare++ : Number(m[1]) - 1;
+    const before = stripped.slice(0, m.index);
+    if (/\b(?:LIMIT|OFFSET)\s*$/i.test(before) || /\bLIMIT\s+[^,]+,\s*$/i.test(before)) params[i] = -1;
+  }
+  return params;
+}
+
 /** X-ray the distinct statements behind `findings`, in finding order. */
 export function xrayWatchFindings(db: SqliteDatabase, findings: readonly WatchFinding[]): WatchXray[] {
   const seen = new Set<string>();
@@ -43,7 +60,7 @@ export function xrayWatchFindings(db: SqliteDatabase, findings: readonly WatchFi
     seen.add(f.query);
     try {
       assertSelectOnly(f.query);
-      const xray = xrayQuery(db, f.query, new Array<null>(placeholderCount(f.query)).fill(null));
+      const xray = xrayQuery(db, f.query, watchParams(f.query));
       const index = synthesizeIndexes(f.query, undefined, db)[0];
       out.push(index ? { query: f.query, xray, index } : { query: f.query, xray });
     } catch (err) {
@@ -55,7 +72,7 @@ export function xrayWatchFindings(db: SqliteDatabase, findings: readonly WatchFi
 
 export function formatWatchXray(items: readonly WatchXray[]): string {
   if (items.length === 0) return "";
-  const lines = ["", "xray on the local copy (placeholders bound to NULL; rows_read is this copy's, not production's):"];
+  const lines = ["", "xray on the local copy (placeholders bound to NULL, LIMIT/OFFSET to -1; rows_read is this copy's, not production's):"];
   for (const item of items) {
     lines.push(`- ${item.query.replace(/\s+/g, " ").trim().slice(0, 120)}`);
     if (item.skipped) {

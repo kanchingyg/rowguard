@@ -4,6 +4,7 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
+    "./watch": "./src/watch.ts",
     "./breaker": "./src/breaker.ts",
     "./flaregate": "./src/flaregate-hook.ts"
   },

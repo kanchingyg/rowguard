@@ -160,9 +160,17 @@ export function createRowGuard(options: RowGuardOptions = {}): RowGuard {
 
   // Throw mode: once the request budget is spent, refuse further queries before
   // they run, so a caller that catches the trip cannot keep paying for reads.
+  // A refusal throws without calling onTrip again (the original trip already did).
   function gate(sql?: string): void {
     if (mode === "throw" && maxRequest !== undefined && requestRows > maxRequest) {
-      check("request", requestRows, maxRequest, sql);
+      const info: RowGuardTripInfo = {
+        scope: "request",
+        rowsRead: requestRows,
+        limit: maxRequest,
+        requestRowsRead: requestRows,
+      };
+      if (sql !== undefined) info.sql = sql;
+      throw new RowGuardTripError(info);
     }
   }
 
@@ -385,8 +393,14 @@ export function createRowGuard(options: RowGuardOptions = {}): RowGuard {
     if (typeof db.withSession === "function") {
       overrides.withSession = (...args: unknown[]) => wrapD1Inner(db.withSession!(...args));
     }
-    // D1Database.exec() is intentionally not overridden: Cloudflare's legacy
-    // exec returns { count, duration } with no meta.rows_read — pass through bound.
+    // exec() reports no meta.rows_read, so it is gated (refused once the request
+    // budget is spent) but never counted.
+    if (typeof db.exec === "function") {
+      overrides.exec = async (query: string) => {
+        gate(query);
+        return db.exec!(query);
+      };
+    }
     return proxyHost(db, overrides) as T;
   }
 

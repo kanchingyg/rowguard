@@ -26,9 +26,9 @@ jobs:
           node-version: 22
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun run test
-      # Rebuilds dist/ and fails if the breaker is over the 2 KB gzip budget.
+      # Build first: the Miniflare test loads dist/breaker.min.js. Fails if the breaker is over 2 KB gzip.
       - run: bun run build
+      - run: bun run test
       - name: Committed dist/ matches the build
         run: git -c core.fileMode=false diff --exit-code --stat -- dist
       - run: bun run test:node
