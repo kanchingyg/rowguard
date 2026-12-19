@@ -10,8 +10,8 @@ src/xray.ts             EXPLAIN QUERY PLAN parser + measured rows_read X-ray.
 src/index-synth.ts      CREATE INDEX candidate synth + empirical before/after verifier.
 src/pricing.ts          Parametric est_usd only (D1 paid marginal rate). Never “measured spend”.
 src/sqlite.ts           bun:sqlite / node:sqlite adapter for local X-ray + CLI.
-src/watch.ts            D1 GraphQL analytics fetch + thresholds + webhook alert. fetch only.
-src/watch-xray.ts       X-ray flagged watch statements on a local copy (NULL params) + candidate index.
+src/watch.ts            D1 GraphQL analytics fetch + thresholds + webhook alert. fetch only; also built as `rowguard/watch` (Workers-safe).
+src/watch-xray.ts       X-ray flagged watch statements on a local copy (NULL params, LIMIT/OFFSET -1) + candidate index.
 src/cli.ts              CLI entry: `rowguard demo`, `rowguard xray`, `rowguard watch`.
 src/flaregate-hook.ts   Plugin hook for flaregate infected-file test gate.
 src/index.ts            Library barrel (re-exports). Not the tiny breaker entry.
